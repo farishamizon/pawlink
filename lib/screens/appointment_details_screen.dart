@@ -1,0 +1,393 @@
+
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+class AppointmentDetailsScreen extends StatelessWidget {
+  final String petId;
+  final String appointmentId;
+
+  const AppointmentDetailsScreen({
+    super.key,
+    required this.petId,
+    required this.appointmentId,
+  });
+
+  static const green = Color(0xFF0F9D58);
+  static const lightGreen = Color(0xFFF0FAF4);
+
+  String formatDateTime(DateTime date) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = date.hour >= 12 ? 'PM' : 'AM';
+
+    return '${date.day} ${months[date.month - 1]} '
+        '${date.year} • $hour:$minute $period';
+  }
+
+  Widget detailRow({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(width: 2),
+          Icon(icon, color: green, size: 21),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: Colors.grey.shade600,
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    color: Color(0xFF222222),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFAFAFA),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(
+            Icons.arrow_back_ios_new,
+            color: green,
+          ),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          'Appointment Details',
+          style: TextStyle(
+            color: Color(0xFF222222),
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('pets')
+            .doc(petId)
+            .collection('appointments')
+            .doc(appointmentId)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text('Unable to load appointment.'),
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(
+              child: CircularProgressIndicator(color: green),
+            );
+          }
+
+          if (!snapshot.data!.exists) {
+            return const Center(
+              child: Text('Appointment not found.'),
+            );
+          }
+
+          final data = snapshot.data!.data()!;
+
+          final type =
+              (data['appointmentType'] ?? 'Appointment').toString();
+          final clinic = (data['clinic'] ?? '').toString();
+          final notes = (data['notes'] ?? '').toString();
+          final status = (data['status'] ?? 'Scheduled').toString();
+
+          final dateValue = data['appointmentDate'];
+          final appointmentDate = dateValue is Timestamp
+              ? dateValue.toDate()
+              : null;
+
+          final displayStatus =
+              status == 'Scheduled' &&
+                      appointmentDate != null &&
+                      appointmentDate.isBefore(DateTime.now())
+                  ? 'Overdue'
+                  : status;
+
+          final statusColor = displayStatus == 'Completed'
+              ? green
+              : displayStatus == 'Cancelled'
+                  ? Colors.grey
+                  : displayStatus == 'Overdue'
+                      ? Colors.red
+                      : Colors.orange;
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: lightGreen,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.medical_services_outlined,
+                        color: green,
+                        size: 40,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        type,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusColor.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          displayStatus,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: Colors.grey.shade200,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      detailRow(
+                        icon: Icons.calendar_month_outlined,
+                        label: 'Appointment Date & Time',
+                        value: appointmentDate == null
+                            ? '-'
+                            : formatDateTime(appointmentDate),
+                      ),
+                      const Divider(),
+                      detailRow(
+                        icon: Icons.local_hospital_outlined,
+                        label: 'Veterinary Clinic',
+                        value: clinic.isEmpty ? '-' : clinic,
+                      ),
+                      const Divider(),
+                      detailRow(
+                        icon: Icons.notes_outlined,
+                        label: 'Notes',
+                        value: notes.isEmpty ? 'No notes added.' : notes,
+                      ),
+                    ],
+                  ),
+                ),
+                
+const SizedBox(height: 24),
+
+if (status == 'Scheduled') ...[
+  SizedBox(
+    width: double.infinity,
+    height: 50,
+    child: ElevatedButton.icon(
+      onPressed: () async {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Complete Appointment?'),
+            content: const Text(
+              'Confirm that this appointment has been completed.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, false),
+                child: const Text('Back'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, true),
+                child: const Text('Confirm'),
+              ),
+            ],
+          ),
+        );
+
+        if (confirmed != true || !context.mounted) return;
+
+        try {
+          await FirebaseFirestore.instance
+              .collection('pets')
+              .doc(petId)
+              .collection('appointments')
+              .doc(appointmentId)
+              .update({
+            'status': 'Completed',
+            'completedAt': FieldValue.serverTimestamp(),
+          });
+
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Appointment marked as completed!'),
+            ),
+          );
+        } on FirebaseException catch (e) {
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Failed to update appointment: ${e.message ?? e.code}',
+              ),
+            ),
+          );
+        }
+      },
+      icon: const Icon(Icons.check_circle_outline),
+      label: const Text('Mark as Completed'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: green,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      ),
+    ),
+  ),
+
+  const SizedBox(height: 12),
+
+  SizedBox(
+    width: double.infinity,
+    height: 50,
+    child: OutlinedButton.icon(
+      onPressed: () async {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Cancel Appointment?'),
+            content: const Text(
+              'This appointment will be marked as cancelled.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, false),
+                child: const Text('Back'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, true),
+                child: const Text('Cancel Appointment'),
+              ),
+            ],
+          ),
+        );
+
+        if (confirmed != true || !context.mounted) return;
+
+        try {
+          await FirebaseFirestore.instance
+              .collection('pets')
+              .doc(petId)
+              .collection('appointments')
+              .doc(appointmentId)
+              .update({
+            'status': 'Cancelled',
+            'cancelledAt': FieldValue.serverTimestamp(),
+          });
+
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Appointment cancelled successfully.'),
+            ),
+          );
+        } on FirebaseException catch (e) {
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Failed to cancel appointment: ${e.message ?? e.code}',
+              ),
+            ),
+          );
+        }
+      },
+      icon: const Icon(Icons.cancel_outlined),
+      label: const Text('Cancel Appointment'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: Colors.red.shade700,
+        side: BorderSide(color: Colors.red.shade300),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+      ),
+    ),
+  ),
+],
+
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

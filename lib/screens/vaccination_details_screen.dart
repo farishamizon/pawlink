@@ -1,0 +1,450 @@
+
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'add_vaccination_screen.dart';
+
+class VaccinationDetailsScreen extends StatelessWidget {
+  final String petId;
+  final String vaccinationId;
+
+  const VaccinationDetailsScreen({
+    super.key,
+    required this.petId,
+    required this.vaccinationId,
+  });
+
+  static const green = Color(0xFF0F9D58);
+  static const lightGreen = Color(0xFFF0FAF4);
+
+  String formatDate(dynamic value) {
+    if (value is! Timestamp) return '-';
+
+    final date = value.toDate();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  Widget detailRow({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: green, size: 22),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.grey,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFAFAFA),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new, color: green),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text(
+          'Vaccination Details',
+          style: TextStyle(
+            color: Color(0xFF222222),
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('pets')
+            .doc(petId)
+            .collection('vaccinations')
+            .doc(vaccinationId)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text('Unable to load vaccination details.'),
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(
+              child: CircularProgressIndicator(color: green),
+            );
+          }
+
+          if (!snapshot.data!.exists) {
+            return const Center(
+              child: Text('Vaccination record not found.'),
+            );
+          }
+
+          final record = snapshot.data!.data()!;
+          final vaccineName =
+              (record['vaccineName'] ?? '').toString();
+          final clinic = (record['clinic'] ?? '').toString();
+          final vaccinationDate =
+              formatDate(record['vaccinationDate']);
+          final nextDueDate = formatDate(record['nextDueDate']);
+          final actualVaccinationDate =
+    formatDate(record['actualVaccinationDate']);
+
+          
+final scheduledValue = record['vaccinationDate'];
+
+final scheduledDate = scheduledValue is Timestamp
+    ? DateUtils.dateOnly(scheduledValue.toDate())
+    : null;
+
+final today = DateUtils.dateOnly(DateTime.now());
+
+final bool isCompleted = record['status'] == 'Completed';
+
+final String status;
+final Color statusColor;
+
+if (isCompleted) {
+  status = 'Completed';
+  statusColor = green;
+} else if (scheduledDate == null) {
+  status = 'Not Scheduled';
+  statusColor = Colors.grey;
+} else if (scheduledDate.isBefore(today)) {
+  status = 'Overdue';
+  statusColor = Colors.red;
+} else if (scheduledDate.isAtSameMomentAs(today)) {
+  status = 'Due Today';
+  statusColor = Colors.orange;
+} else {
+  status = 'Upcoming';
+  statusColor = Colors.orange;
+}
+
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: lightGreen,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: [
+                      const Icon(
+                        Icons.health_and_safety_outlined,
+                        color: green,
+                        size: 45,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        vaccineName,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          status,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(17),
+                    border: Border.all(
+                      color: Colors.grey.shade200,
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      detailRow(
+                        icon: Icons.vaccines_outlined,
+                        label: 'Vaccine Name',
+                        value: vaccineName,
+                      ),
+                      const Divider(),
+                      detailRow(
+                        icon: Icons.calendar_month_outlined,
+                        label: 'Scheduled Date',
+                        value: vaccinationDate,
+                      ),
+
+                      
+if (isCompleted) ...[
+  const Divider(),
+  detailRow(
+    icon: Icons.event_available_outlined,
+    label: 'Actual Vaccination Date',
+    value: actualVaccinationDate,
+  ),
+],
+
+
+                      const Divider(),
+                      detailRow(
+                        icon: Icons.local_hospital_outlined,
+                        label: 'Veterinary Clinic',
+                        value: clinic,
+                      ),
+                      const Divider(),
+                      detailRow(
+                        icon: Icons.event_outlined,
+                        label: 'Next Due Date',
+                        value: nextDueDate,
+                      ),
+                    ],
+                  ),
+                ),
+
+
+if (record['status'] != 'Completed') ...[
+  SizedBox(
+    width: double.infinity,
+    height: 50,
+    child: ElevatedButton.icon(
+      onPressed: () async {
+        final today = DateUtils.dateOnly(DateTime.now());
+
+final scheduledValue = record['vaccinationDate'];
+
+final scheduledDate = scheduledValue is Timestamp
+    ? DateUtils.dateOnly(scheduledValue.toDate())
+    : null;
+
+final defaultDate = scheduledDate != null &&
+        !scheduledDate.isAfter(today) &&
+        !scheduledDate.isBefore(DateTime(2000))
+    ? scheduledDate
+    : today;
+
+final actualDate = await showDatePicker(
+  context: context,
+  initialDate: defaultDate,
+  firstDate: DateTime(2000),
+  lastDate: today,
+  helpText: 'Select Actual Vaccination Date',
+  confirmText: 'Confirm',
+  cancelText: 'Cancel',
+);
+
+if (actualDate == null || !context.mounted) return;
+
+        try {
+          await FirebaseFirestore.instance
+              .collection('pets')
+              .doc(petId)
+              .collection('vaccinations')
+              .doc(vaccinationId)
+              .update({
+            'status': 'Completed',
+            'completedAt': FieldValue.serverTimestamp(),
+            'actualVaccinationDate': Timestamp.fromDate(actualDate),
+          });
+
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Vaccination marked as completed!'),
+            ),
+          );
+        } catch (e) {
+          if (!context.mounted) return;
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Unable to update vaccination: $e'),
+            ),
+          );
+        }
+      },
+      icon: const Icon(Icons.check_circle_outline),
+      label: const Text('Mark as Completed'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: green,
+        foregroundColor: Colors.white,
+      ),
+    ),
+  ),
+  const SizedBox(height: 12),
+],
+
+
+                const SizedBox(height: 25),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton.icon(
+                    
+onPressed: () async {
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => AddVaccinationScreen(
+        petId: petId,
+        vaccinationId: vaccinationId,
+      ),
+    ),
+  );
+},
+
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit Vaccination'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: green,
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    
+onPressed: () async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Delete Vaccination?'),
+      content: const Text(
+        'Are you sure you want to delete this vaccination record? '
+        'This action cannot be undone.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.red,
+          ),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    await FirebaseFirestore.instance
+        .collection('pets')
+        .doc(petId)
+        .collection('vaccinations')
+        .doc(vaccinationId)
+        .delete();
+
+    if (!context.mounted) return;
+
+    Navigator.pop(context);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Vaccination deleted successfully!'),
+        backgroundColor: Color(0xFF0F9D58),
+      ),
+    );
+  } on FirebaseException catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Failed to delete vaccination: ${e.message ?? e.code}',
+        ),
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Unable to delete vaccination. Please try again.'),
+      ),
+    );
+  }
+},
+
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Delete Vaccination'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: const BorderSide(color: Colors.red),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

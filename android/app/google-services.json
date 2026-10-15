@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "115297601519",
+    "project_id": "pawlink-29be6",
+    "storage_bucket": "pawlink-29be6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:115297601519:android:e1e2f9fb8ab0aaf850581a",
+        "android_client_info": {
+          "package_name": "my.pawlink.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "115297601519-ho68b7m7r2lo2lj4gg57j9qdjn24kovh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "my.pawlink.app",
+            "certificate_hash": "e623198471ca33a9d454b42331312d776aea2949"
+          }
+        },
+        {
+          "client_id": "115297601519-vdg3tbitd8fod09h2h6ar844peooe3j0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbjSCpElwI2xLLyRH8EOBHCDqz3Oo4BpA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "115297601519-vdg3tbitd8fod09h2h6ar844peooe3j0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "115297601519-fe4ibo6oev60dgn9m688d9edo42acslq.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.pawlink"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

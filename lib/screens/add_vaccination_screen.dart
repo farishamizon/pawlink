@@ -1,0 +1,531 @@
+
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+
+class AddVaccinationScreen extends StatefulWidget {
+  final String petId;
+  final String? vaccinationId;
+
+  const AddVaccinationScreen({
+    super.key,
+    required this.petId,
+    this.vaccinationId,
+  });
+
+  @override
+  State<AddVaccinationScreen> createState() =>
+      _AddVaccinationScreenState();
+}
+
+class _AddVaccinationScreenState
+    extends State<AddVaccinationScreen> {
+  static const green = Color(0xFF0F9D58);
+  static const lightGreen = Color(0xFFF0FAF4);
+
+  final _formKey = GlobalKey<FormState>();
+
+  final vaccineController = TextEditingController();
+  final clinicController = TextEditingController();
+
+  DateTime? vaccinationDate;
+  DateTime? nextDueDate;
+  String vaccinationStatus = 'Scheduled';
+  DateTime? actualVaccinationDate;
+bool isLoading = false;
+
+
+@override
+void initState() {
+  super.initState();
+
+  if (widget.vaccinationId != null) {
+    loadVaccination();
+  }
+}
+
+Future<void> loadVaccination() async {
+  setState(() {
+    isLoading = true;
+  });
+
+  try {
+    final doc = await FirebaseFirestore.instance
+        .collection('pets')
+        .doc(widget.petId)
+        .collection('vaccinations')
+        .doc(widget.vaccinationId!)
+        .get();
+
+    if (!mounted) return;
+
+    if (!doc.exists) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Vaccination record not found.'),
+        ),
+      );
+      Navigator.pop(context);
+      return;
+    }
+
+    final data = doc.data()!;
+
+    setState(() {
+      vaccineController.text =
+          (data['vaccineName'] ?? '').toString();
+
+      clinicController.text =
+          (data['clinic'] ?? '').toString();
+
+      vaccinationStatus =
+          (data['status'] ?? 'Scheduled').toString();
+
+      vaccinationDate = data['vaccinationDate'] is Timestamp
+          ? (data['vaccinationDate'] as Timestamp).toDate()
+          : null;
+
+      nextDueDate = data['nextDueDate'] is Timestamp
+          ? (data['nextDueDate'] as Timestamp).toDate()
+          : null;
+
+      actualVaccinationDate =
+          data['actualVaccinationDate'] is Timestamp
+              ? (data['actualVaccinationDate'] as Timestamp).toDate()
+              : null;
+
+      isLoading = false;
+    });
+  } catch (e) {
+    if (!mounted) return;
+
+    setState(() {
+      isLoading = false;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Failed to load vaccination: $e'),
+      ),
+    );
+  }
+}
+
+
+  @override
+  void dispose() {
+    vaccineController.dispose();
+    clinicController.dispose();
+    super.dispose();
+  }
+
+  String formatDate(DateTime date) {
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+
+  Future<void> selectDate({required bool isNextDue}) async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: isNextDue
+          ? (nextDueDate ?? vaccinationDate ?? DateTime.now())
+          : (vaccinationDate ?? DateTime.now()),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+
+    if (picked == null || !mounted) return;
+
+    setState(() {
+      if (isNextDue) {
+        nextDueDate = picked;
+      } else {
+        vaccinationDate = picked;
+      }
+    });
+  }
+
+  
+Future<void> selectActualVaccinationDate() async {
+  final today = DateUtils.dateOnly(DateTime.now());
+
+  final picked = await showDatePicker(
+    context: context,
+    initialDate: actualVaccinationDate ?? today,
+    firstDate: DateTime(2000),
+    lastDate: today,
+    helpText: 'Select Actual Vaccination Date',
+  );
+
+  if (picked == null || !mounted) return;
+
+  setState(() {
+    actualVaccinationDate = picked;
+  });
+}
+
+  Widget buildTextField({
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+    required IconData icon,
+  }) {
+    return TextFormField(
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon, color: green),
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: green, width: 1.5),
+        ),
+      ),
+      validator: (value) {
+        if (value == null || value.trim().isEmpty) {
+          return 'This field is required';
+        }
+        return null;
+      },
+    );
+  }
+
+  Widget buildDateField({
+    required String label,
+    required DateTime? date,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: const Icon(
+            Icons.calendar_month_outlined,
+            color: green,
+          ),
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+        ),
+        child: Text(
+          date == null ? 'Select date' : formatDate(date),
+          style: TextStyle(
+            color: date == null ? Colors.grey : Colors.black87,
+          ),
+        ),
+      ),
+    );
+  }
+
+  
+Future<void> saveVaccination() async {
+  if (!_formKey.currentState!.validate()) return;
+
+  
+if (vaccinationDate == null) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Please select a vaccination date.'),
+    ),
+  );
+  return;
+}
+
+  
+final referenceDate =
+    vaccinationStatus == 'Completed' &&
+            widget.vaccinationId != null &&
+            actualVaccinationDate != null
+        ? actualVaccinationDate!
+        : vaccinationDate!;
+
+if (nextDueDate != null &&
+    DateUtils.dateOnly(nextDueDate!).isBefore(
+      DateUtils.dateOnly(referenceDate),
+    )) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text(
+        'Next due date cannot be before the vaccination date.',
+      ),
+    ),
+  );
+  return;
+}
+
+
+
+if (widget.vaccinationId != null &&
+    vaccinationStatus == 'Completed') {
+  if (actualVaccinationDate == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Please select the actual vaccination date.'),
+      ),
+    );
+    return;
+  }
+
+  if (DateUtils.dateOnly(actualVaccinationDate!).isAfter(
+    DateUtils.dateOnly(DateTime.now()),
+  )) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Actual vaccination date cannot be in the future.'),
+      ),
+    );
+    return;
+  }
+}
+
+  final user = FirebaseAuth.instance.currentUser;
+
+  if (user == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Please log in again.'),
+      ),
+    );
+    return;
+  }
+
+  
+try {
+  final vaccinationRef = FirebaseFirestore.instance
+      .collection('pets')
+      .doc(widget.petId)
+      .collection('vaccinations');
+
+  final vaccinationData = <String, dynamic>{
+    'vaccineName': vaccineController.text.trim(),
+    'vaccinationDate': Timestamp.fromDate(vaccinationDate!),
+    'clinic': clinicController.text.trim(),
+    'nextDueDate': nextDueDate == null
+        ? null
+        : Timestamp.fromDate(nextDueDate!),
+  };
+
+  if (widget.vaccinationId == null) {
+    // ADD: Create a new scheduled vaccination
+    await vaccinationRef.add({
+      ...vaccinationData,
+      'status': 'Scheduled',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  } else {
+    // EDIT: Update the existing vaccination
+    if (vaccinationStatus == 'Completed' &&
+        actualVaccinationDate != null) {
+      vaccinationData['actualVaccinationDate'] =
+          Timestamp.fromDate(actualVaccinationDate!);
+    }
+
+    await vaccinationRef
+        .doc(widget.vaccinationId!)
+        .update(vaccinationData);
+  }
+
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+  content: Text(
+    widget.vaccinationId == null
+        ? 'Vaccination added successfully!'
+        : 'Vaccination updated successfully!',
+  ),
+  backgroundColor: green,
+),
+    );
+
+    Navigator.pop(context, true);
+  } on FirebaseException catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Failed to save vaccination: ${e.message ?? e.code}',
+        ),
+      ),
+    );
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Something went wrong. Please try again.'),
+      ),
+    );
+  }
+}
+
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFAFAFA),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new, color: green),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(
+  widget.vaccinationId == null
+      ? 'Add Vaccination'
+      : 'Edit Vaccination',
+          style: TextStyle(
+            color: Color(0xFF222222),
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: isLoading
+    ? const Center(
+        child: CircularProgressIndicator(
+          color: green,
+        ),
+      )
+    : SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: lightGreen,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.health_and_safety_outlined,
+                      color: green,
+                      size: 30,
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Keep your pet healthy by recording their vaccinations.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF286847),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 25),
+
+
+
+              buildTextField(
+                label: 'Vaccine Name',
+                hint: 'e.g. Rabies Vaccine',
+                controller: vaccineController,
+                icon: Icons.vaccines_outlined,
+              ),
+              const SizedBox(height: 18),
+
+              
+buildDateField(
+  label: 'Scheduled Date',
+  date: vaccinationDate,
+  onTap: () => selectDate(isNextDue: false),
+),
+const SizedBox(height: 18),
+
+if (widget.vaccinationId != null &&
+    vaccinationStatus == 'Completed') ...[
+  buildDateField(
+    label: 'Actual Vaccination Date',
+    date: actualVaccinationDate,
+    onTap: selectActualVaccinationDate,
+  ),
+  const SizedBox(height: 18),
+],
+
+buildTextField(
+  label: 'Veterinary Clinic',
+
+                hint: 'e.g. PawCare Veterinary Clinic',
+                controller: clinicController,
+                icon: Icons.local_hospital_outlined,
+              ),
+              const SizedBox(height: 18),
+
+              buildDateField(
+  label: 'Next Vaccination Due (Optional)',
+  date: nextDueDate,
+  onTap: () => selectDate(isNextDue: true),
+),
+const SizedBox(height: 6),
+const Text(
+  'Enter the next dose date recommended by your veterinarian.',
+  style: TextStyle(
+    fontSize: 11,
+    color: Colors.grey,
+  ),
+),
+              const SizedBox(height: 30),
+
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: saveVaccination,
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(
+  widget.vaccinationId == null
+      ? 'Save Vaccination'
+      : 'Save Changes',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: green,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
