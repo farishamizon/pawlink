@@ -31,10 +31,17 @@ class _AddMedicalNoteScreenState
   final notesController = TextEditingController();
 
   DateTime selectedDate = DateTime.now();
+  late TimeOfDay selectedTime;
 
   final List<XFile> selectedPhotos = [];
   bool isPickingPhoto = false;
   bool isSaving = false;
+
+  @override
+void initState() {
+  super.initState();
+  selectedTime = TimeOfDay.now();
+}
 
   @override
   void dispose() {
@@ -68,6 +75,30 @@ class _AddMedicalNoteScreenState
       });
     }
   }
+
+  Future<void> selectTime() async {
+  final picked = await showTimePicker(
+    context: context,
+    initialTime: selectedTime,
+  );
+
+  if (picked != null && mounted) {
+    setState(() {
+      selectedTime = picked;
+    });
+  }
+}
+
+String formatTime() {
+  final hour = selectedTime.hourOfPeriod == 0
+      ? 12
+      : selectedTime.hourOfPeriod;
+
+  final minute = selectedTime.minute.toString().padLeft(2, '0');
+  final period = selectedTime.period == DayPeriod.am ? 'AM' : 'PM';
+
+  return '$hour:$minute $period';
+}
 
   void showMessage(String message) {
     if (!mounted) return;
@@ -206,6 +237,18 @@ class _AddMedicalNoteScreenState
 Future<void> saveDiaryEntry() async {
   if (isSaving) return;
   if (!_formKey.currentState!.validate()) return;
+  final entryDateTime = DateTime(
+  selectedDate.year,
+  selectedDate.month,
+  selectedDate.day,
+  selectedTime.hour,
+  selectedTime.minute,
+);
+
+if (entryDateTime.isAfter(DateTime.now())) {
+  showMessage('Diary date and time cannot be in the future.');
+  return;
+}
 
   final user = FirebaseAuth.instance.currentUser;
 
@@ -223,7 +266,15 @@ Future<void> saveDiaryEntry() async {
         .collection('medicalNotes')
         .add({
       'title': titleController.text.trim(),
-      'entryDate': Timestamp.fromDate(selectedDate),
+      'entryDate': Timestamp.fromDate(
+  DateTime(
+    selectedDate.year,
+    selectedDate.month,
+    selectedDate.day,
+    selectedTime.hour,
+    selectedTime.minute,
+  ),
+),
       'notes': notesController.text.trim(),
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -345,44 +396,106 @@ Future<void> saveDiaryEntry() async {
 
               const SizedBox(height: 20),
 
-              const Text(
-                'Date',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
+              Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    // DATE
+    Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Date',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            onTap: selectDate,
+            child: Container(
+              height: 55,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.grey.shade300),
               ),
-              const SizedBox(height: 8),
-
-              InkWell(
-                onTap: selectDate,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.grey.shade300,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.calendar_today_outlined,
+                    color: green,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      formatDate(selectedDate),
+                      style: const TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.calendar_today_outlined,
-                        color: green,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 12),
-                      Text(formatDate(selectedDate)),
-                      const Spacer(),
-                      const Icon(Icons.keyboard_arrow_down),
-                    ],
-                  ),
-                ),
+                ],
               ),
+            ),
+          ),
+        ],
+      ),
+    ),
 
-              const SizedBox(height: 20),
+    const SizedBox(width: 12),
+
+    // TIME
+    Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Time',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            onTap: selectTime,
+            child: Container(
+              height: 55,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.access_time_outlined,
+                    color: green,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      formatTime(),
+                      style: const TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  ],
+),
+
+const SizedBox(height: 20),
 
               const Text(
                 'Your Notes',

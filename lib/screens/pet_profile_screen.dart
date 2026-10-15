@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'health_records_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'qr_code_screen.dart';
 
 class PetProfileScreen extends StatelessWidget {
   final String petId;
@@ -334,6 +335,61 @@ class PetProfileScreen extends StatelessWidget {
               ),
 
               const SizedBox(height: 16),
+
+              
+              // PET QR CODE BUTTON
+              InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => QRCodeScreen(
+                        petId: petId,
+                        petName: name,
+                      ),
+                    ),
+                  );
+                },
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 17,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: Colors.grey.shade200,
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.qr_code_2,
+                        color: pawGreen,
+                      ),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'View Pet QR Code',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right,
+                        color: Colors.grey,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
 
               // EDIT PROFILE
               SizedBox(

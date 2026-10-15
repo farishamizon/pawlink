@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'public_pet_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class QRCodeScreen extends StatelessWidget {
   final String petName;
@@ -15,6 +17,48 @@ class QRCodeScreen extends StatelessWidget {
 
   static const green = Color(0xFF0F9D58);
   static const lightGreen = Color(0xFFF0FAF4);
+
+  
+  Future<void> createPublicPetProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('Please log in first.');
+    }
+
+    final firestore = FirebaseFirestore.instance;
+
+    final petSnapshot =
+        await firestore.collection('pets').doc(petId).get();
+
+    if (!petSnapshot.exists) {
+      throw Exception('Pet not found.');
+    }
+
+    final pet = petSnapshot.data()!;
+
+    if (pet['ownerId'] != user.uid) {
+      throw Exception('You are not the owner of this pet.');
+    }
+
+    final publicRef = firestore.collection('publicPets').doc(petId);
+
+    final existingProfile = await publicRef.get();
+
+    if (existingProfile.exists) {
+      return;
+    }
+
+    await publicRef.set({
+      'ownerId': user.uid,
+      'name': pet['name'],
+      'species': pet['species'],
+      'breed': pet['breed'],
+      'gender': pet['gender'],
+      'lostPetMode': false,
+    });
+  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -256,21 +300,37 @@ class QRCodeScreen extends StatelessWidget {
 SizedBox(
   width: double.infinity,
   child: OutlinedButton.icon(
-    onPressed: () {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => PublicPetScreen(
-            petName: petName,
-            petId: petId,
-            species: petName == 'Luna' ? 'Cat' : 'Dog',
-            breed: petName == 'Luna'
-                ? 'Domestic Shorthair'
-                : 'Golden Retriever',
-          ),
-        ),
-      );
-    },
+    
+onPressed: () async {
+  final petSnapshot = await FirebaseFirestore.instance
+      .collection('pets')
+      .doc(petId)
+      .get();
+
+  if (!context.mounted) return;
+
+  if (!petSnapshot.exists) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pet not found.')),
+    );
+    return;
+  }
+
+  final pet = petSnapshot.data()!;
+
+  Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => PublicPetScreen(
+        petName: (pet['name'] ?? '').toString(),
+        petId: petId,
+        species: (pet['species'] ?? '').toString(),
+        breed: (pet['breed'] ?? '').toString(),
+      ),
+    ),
+  );
+},
+
     icon: const Icon(Icons.visibility_outlined),
     label: const Text('Preview Public Pet Page'),
     style: OutlinedButton.styleFrom(

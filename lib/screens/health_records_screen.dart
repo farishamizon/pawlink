@@ -5,6 +5,7 @@ import 'vaccination_details_screen.dart';
 import 'add_appointment_screen.dart';
 import 'appointment_details_screen.dart';
 import 'add_medical_note_screen.dart';
+import 'medical_note_details_screen.dart';
 
 class HealthRecordsScreen extends StatefulWidget {
   final String petId;
@@ -748,30 +749,231 @@ return InkWell(
 
   
 Widget _medicalNotesPage() {
-  return SingleChildScrollView(
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _PageHeading(
-          icon: Icons.description_outlined,
-          title: 'Medical Notes',
-        ),
-        const SizedBox(height: 14),
-        const Center(
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 30),
-            child: Text(
-              'No medical notes yet.',
-              style: TextStyle(
-                color: Colors.grey,
-                fontSize: 14,
+  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: FirebaseFirestore.instance
+        .collection('pets')
+        .doc(widget.petId)
+        .collection('medicalNotes')
+        .orderBy('entryDate', descending: true)
+        .snapshots(),
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Center(
+          child: Text('Unable to load diary entries.'),
+        );
+      }
+
+      if (!snapshot.hasData) {
+        return const Center(
+          child: CircularProgressIndicator(),
+        );
+      }
+
+      final entries = snapshot.data!.docs;
+      // Group diary entries by date
+final Map<DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+    groupedEntries = {};
+
+for (final entry in entries) {
+  final timestamp = entry.data()['entryDate'] as Timestamp?;
+  if (timestamp == null) continue;
+
+  final date = timestamp.toDate();
+
+  // Remove time so entries from the same day share one date
+  final day = DateTime(date.year, date.month, date.day);
+
+  groupedEntries.putIfAbsent(day, () => []);
+  groupedEntries[day]!.add(entry);
+}
+
+// Latest date first
+final sortedDates = groupedEntries.keys.toList()
+  ..sort((a, b) => b.compareTo(a));
+
+// Earliest time first within each date
+for (final dayEntries in groupedEntries.values) {
+  dayEntries.sort((a, b) {
+    final timeA = (a.data()['entryDate'] as Timestamp).toDate();
+    final timeB = (b.data()['entryDate'] as Timestamp).toDate();
+    return timeA.compareTo(timeB);
+  });
+}
+
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const _PageHeading(
+            icon: Icons.menu_book_outlined,
+            title: 'Pet Health Diary',
+          ),
+          const SizedBox(height: 16),
+
+          if (entries.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 40),
+              child: Center(
+                child: Text(
+                  'No diary entries yet.',
+                  style: TextStyle(
+                    color: Colors.grey,
+                    fontSize: 14,
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+
+          ...sortedDates.map((day) {
+  final dayEntries = groupedEntries[day]!;
+
+  const months = [
+    'January', 'February', 'March', 'April',
+    'May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December',
+  ];
+
+  final dayText =
+      '${day.day} ${months[day.month - 1]} ${day.year}';
+
+  return Card(
+    margin: const EdgeInsets.only(bottom: 16),
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
     ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Date heading
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_month_outlined,
+                color: Color(0xFF0F9D58),
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  dayText,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Text(
+                '${dayEntries.length} ${dayEntries.length == 1 ? 'entry' : 'entries'}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+
+          // Entries for this date
+          ...dayEntries.asMap().entries.map((item) {
+            final index = item.key;
+            final entry = item.value;
+            final data = entry.data();
+
+            final title =
+                (data['title'] as String?) ?? 'Untitled Entry';
+            final notes = (data['notes'] as String?) ?? '';
+
+            final timestamp = data['entryDate'] as Timestamp;
+            final time = TimeOfDay.fromDateTime(
+              timestamp.toDate(),
+            ).format(context);
+
+            return InkWell(
+  borderRadius: BorderRadius.circular(12),
+  onTap: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => MedicalNoteDetailsScreen(
+          petId: widget.petId,
+          noteId: entry.id,
+        ),
+      ),
+    );
+  },
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+                if (index > 0) ...[
+                  const Divider(height: 24),
+                ],
+
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.access_time_outlined,
+                      color: Color(0xFF0F9D58),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 10),
+
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment:
+                            CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            time,
+                            style: const TextStyle(
+                              color: Color(0xFF0F9D58),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            notes,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const Icon(
+                      Icons.chevron_right,
+                      color: Colors.grey,
+                    ),
+                  ],
+                ),
+                           ],
+            ),
+          );
+          }),
+        ],
+      ),
+    ),
+  );
+}),
+        ],
+      );
+    },
   );
 }
 
