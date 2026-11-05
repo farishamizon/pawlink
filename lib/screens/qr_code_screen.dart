@@ -18,53 +18,94 @@ class QRCodeScreen extends StatelessWidget {
   static const green = Color(0xFF0F9D58);
   static const lightGreen = Color(0xFFF0FAF4);
 
-  
-  Future<void> createPublicPetProfile() async {
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      throw Exception('Please log in first.');
-    }
-
+  Future<String> generatePublicId() async {
     final firestore = FirebaseFirestore.instance;
 
-    final petSnapshot =
-        await firestore.collection('pets').doc(petId).get();
+    final petRef = firestore.collection('pets').doc(petId);
 
-    if (!petSnapshot.exists) {
-      throw Exception('Pet not found.');
-    }
+    return firestore.runTransaction<String>((transaction) async {
+      final petSnapshot = await transaction.get(petRef);
 
-    final pet = petSnapshot.data()!;
+      if (!petSnapshot.exists) {
+        throw Exception('Pet not found.');
+      }
 
-    if (pet['ownerId'] != user.uid) {
-      throw Exception('You are not the owner of this pet.');
-    }
+      final pet = petSnapshot.data()!;
+      final existingId = pet['publicId'];
 
-    final publicRef = firestore.collection('publicPets').doc(petId);
+      if (existingId is String && existingId.isNotEmpty) {
+        return existingId;
+      }
 
-    final existingProfile = await publicRef.get();
+      final publicId = firestore.collection('publicPets').doc().id;
 
-    if (existingProfile.exists) {
-      return;
-    }
+      transaction.update(petRef, {
+        'publicId': publicId,
+      });
 
-    await publicRef.set({
-      'ownerId': user.uid,
-      'name': pet['name'],
-      'species': pet['species'],
-      'breed': pet['breed'],
-      'gender': pet['gender'],
-      'lostPetMode': false,
+      return publicId;
     });
   }
+
+
+
+
+
+Future<void> createPublicPetProfile() async {
+  final user = FirebaseAuth.instance.currentUser;
+
+  if (user == null) {
+    throw Exception('Please log in first.');
+  }
+
+  final firestore = FirebaseFirestore.instance;
+  final petRef = firestore.collection('pets').doc(petId);
+
+  final petSnapshot = await petRef.get();
+
+  if (!petSnapshot.exists) {
+    throw Exception('Pet not found.');
+  }
+
+  final pet = petSnapshot.data()!;
+
+  if (pet['ownerId'] != user.uid) {
+    throw Exception('You are not the owner of this pet.');
+  }
+
+  final publicId = await generatePublicId();
+
+  final linkRef = firestore.collection('publicPetLinks').doc(publicId);
+  final publicRef = firestore.collection('publicPets').doc(publicId);
+
+  // Create private mapping and public profile together.
+  final batch = firestore.batch();
+
+  batch.set(linkRef, {
+    'petId': petId,
+  });
+
+  batch.set(publicRef, {
+    'name': pet['name'],
+    'species': pet['species'],
+    'breed': pet['breed'],
+    'gender': pet['gender'],
+    'lostPetMode': false,
+  });
+
+  await batch.commit();
+}
+
+
 
 
   @override
   Widget build(BuildContext context) {
     // Development-only URL. Replace with real public endpoint later.
-    final String qrData =
-        'https://pawlink.example/pet/${Uri.encodeComponent(petId)}';
+    final petStream = FirebaseFirestore.instance
+    .collection('pets')
+    .doc(petId)
+    .snapshots();
 
     return Scaffold(
       backgroundColor: const Color(0xFFFAFAFA),
@@ -188,20 +229,45 @@ class QRCodeScreen extends StatelessWidget {
                           width: 1.5,
                         ),
                       ),
-                      child: QrImageView(
-                        data: qrData,
-                        version: QrVersions.auto,
-                        size: 230,
-                        backgroundColor: Colors.white,
-                        eyeStyle: const QrEyeStyle(
-                          eyeShape: QrEyeShape.square,
-                          color: Color(0xFF222222),
-                        ),
-                        dataModuleStyle: const QrDataModuleStyle(
-                          dataModuleShape: QrDataModuleShape.square,
-                          color: Color(0xFF222222),
-                        ),
-                      ),
+
+child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+  stream: petStream,
+  builder: (context, snapshot) {
+    if (snapshot.hasError) {
+      return const Text('Unable to load QR Code.');
+    }
+
+    if (!snapshot.hasData) {
+      return const CircularProgressIndicator();
+    }
+
+    final pet = snapshot.data!.data();
+    final publicId = pet?['publicId'];
+
+    if (publicId is! String || publicId.isEmpty) {
+      return const Text('Public QR ID not available.');
+    }
+
+    // Public URL for QR code scanning.
+final qrData = 'https://pawlink-29be6.web.app/pet/$publicId';
+
+    return QrImageView(
+      data: qrData,
+      version: QrVersions.auto,
+      size: 230,
+      backgroundColor: Colors.white,
+      eyeStyle: const QrEyeStyle(
+        eyeShape: QrEyeShape.square,
+        color: Color(0xFF222222),
+      ),
+      dataModuleStyle: const QrDataModuleStyle(
+        dataModuleShape: QrDataModuleShape.square,
+        color: Color(0xFF222222),
+      ),
+    );
+  },
+),
+
                     ),
 
                     const SizedBox(height: 16),
@@ -300,7 +366,7 @@ class QRCodeScreen extends StatelessWidget {
 SizedBox(
   width: double.infinity,
   child: OutlinedButton.icon(
-    
+
 onPressed: () async {
   final petSnapshot = await FirebaseFirestore.instance
       .collection('pets')
@@ -345,6 +411,38 @@ onPressed: () async {
 ),
 
 const SizedBox(height: 16),
+
+SizedBox(
+  width: double.infinity,
+  child: ElevatedButton.icon(
+    onPressed: () async {
+      try {
+        await createPublicPetProfile();
+
+        if (!context.mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Public pet profile created successfully!'),
+          ),
+        );
+      } catch (e) {
+        if (!context.mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+          ),
+        );
+      }
+    },
+    icon: const Icon(Icons.cloud_upload_outlined),
+    label: const Text('Create Public Profile (TEST)'),
+  ),
+),
+
+const SizedBox(height: 16),
+
               Container(
                 padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(

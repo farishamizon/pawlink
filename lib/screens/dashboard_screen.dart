@@ -8,6 +8,7 @@ import 'lost_pet_mode_screen.dart';
 import 'alerts_screen.dart';
 import 'activity_history_screen.dart';
 import 'user_profile_screen.dart';
+import 'found_pet_reports_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -328,11 +329,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
 
-              const SizedBox(height: 27),
+              const SizedBox(height: 20),
 
-              const SizedBox(height: 27),
+// FOUND PET REPORTS
+SizedBox(
+  width: double.infinity,
+  child: _quickAction(
+    icon: Icons.mark_email_unread_outlined,
+    title: 'Found Pet Reports',
+    subtitle: 'View reports submitted by people who found your missing pets',
+    color: const Color(0xFF8B5CF6),
+    background: const Color(0xFFF5F0FF),
+    onTap: () {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const FoundPetReportsScreen(),
+        ),
+      );
+    },
+  ),
+),
 
-              _sectionHeader('Recent Activity'),
+const SizedBox(height: 27),
+
+_sectionHeader('Recent Activity'),
 
               const SizedBox(height: 11),
               InkWell(

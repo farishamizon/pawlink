@@ -1,7 +1,9 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+
 import 'email_otp_screen.dart';
-import 'lost_pet_active_screen.dart';
 
 class LostPetModeScreen extends StatefulWidget {
   const LostPetModeScreen({super.key});
@@ -14,362 +16,464 @@ class _LostPetModeScreenState extends State<LostPetModeScreen> {
   static const Color green = Color(0xFF0F9D58);
   static const Color lightGreen = Color(0xFFF0F9F3);
 
-  String selectedPet = 'Milo';
+  final FirebaseFirestore firestore = FirebaseFirestore.instance;
+  final FirebaseFunctions functions =
+      FirebaseFunctions.instanceFor(region: 'asia-southeast1');
 
-  final List<String> pets = ['Milo', 'Luna'];
+  String? selectedPetId;
+bool isRequesting = false;
+bool isDeactivating = false;
 
-  void _activateLostPetMode() {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => EmailOTPScreen(
-        petName: selectedPet,
-      ),
-    ),
-  );
-}
+  void showMessage(String message) {
+    if (!mounted) return;
 
-  Widget _sectionTitle(IconData icon, String title) {
-    return Row(
-      children: [
-        Icon(icon, color: green, size: 22),
-        const SizedBox(width: 10),
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ],
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
     );
   }
 
+  String errorMessage(Object error) {
+    if (error is FirebaseFunctionsException) {
+      return error.message ?? 'Unable to request verification code.';
+    }
+
+    return 'Something went wrong. Please try again.';
+  }
+
+  Future<void> requestOTP({
+    required String petId,
+    required String petName,
+  }) async {
+    if (isRequesting) return;
+
+    setState(() => isRequesting = true);
+
+    try {
+      final callable = functions.httpsCallable('requestLostPetOTP');
+
+      await callable.call<Map<String, dynamic>>({
+        'petId': petId,
+      });
+
+      if (!mounted) return;
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EmailOTPScreen(
+            petId: petId,
+            petName: petName,
+          ),
+        ),
+      );
+    } catch (error) {
+      showMessage(errorMessage(error));
+    } finally {
+      if (mounted) {
+        setState(() => isRequesting = false);
+      }
+    }
+  }
+
+  Future<void> markAsFound({
+  required String petId,
+  required String petName,
+}) async {
+  if (isDeactivating || isRequesting) return;
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Mark as Found?'),
+      content: Text(
+        'Has $petName been found?\n\n'
+        'This will deactivate Lost Pet Mode and hide your '
+        'emergency contact information from new public QR requests.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: green,
+          ),
+          child: const Text(
+            'Confirm',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !mounted) return;
+
+  setState(() => isDeactivating = true);
+
+  try {
+    final callable = functions.httpsCallable(
+      'deactivateLostPetMode',
+    );
+
+    final result = await callable.call<Map<String, dynamic>>({
+      'petId': petId,
+    });
+
+    if (result.data['success'] != true) {
+      throw Exception('Unable to deactivate Lost Pet Mode.');
+    }
+
+    if (!mounted) return;
+
+    showMessage('$petName has been marked as found!');
+  } catch (error) {
+    showMessage(errorMessage(error));
+  } finally {
+    if (mounted) {
+      setState(() => isDeactivating = false);
+    }
+  }
+}
+
   @override
   Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return const Scaffold(
+        body: Center(
+          child: Text('Please sign in to continue.'),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFFAFBFA),
       appBar: AppBar(
         backgroundColor: Colors.white,
         centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new,
-            color: green,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
         title: const Text(
           'Lost Pet Mode',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF1F2),
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 27,
-                      backgroundColor: Colors.white,
-                      child: Icon(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: firestore
+            .collection('pets')
+            .where('ownerId', isEqualTo: user.uid)
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text('Unable to load pets. Please try again.'),
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return const Center(
+              child: CircularProgressIndicator(color: green),
+            );
+          }
+
+          final pets = snapshot.data!.docs;
+
+          if (pets.isEmpty) {
+            return const Center(
+              child: Text(
+                'No pets found. Add a pet profile first.',
+              ),
+            );
+          }
+
+          final availableIds = pets.map((pet) => pet.id).toSet();
+
+          final currentId =
+              availableIds.contains(selectedPetId)
+                  ? selectedPetId!
+                  : pets.first.id;
+
+          final selectedPet = pets.firstWhere(
+            (pet) => pet.id == currentId,
+          );
+
+          final petData = selectedPet.data();
+          final petName = (petData['name'] ?? 'Your pet').toString();
+          final isLost = petData['lostMode'] == true;
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF1F2),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
                         Icons.notifications_active_outlined,
                         color: Color(0xFFE74C5B),
-                        size: 30,
+                        size: 36,
                       ),
-                    ),
-                    SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Keep Your Pet Safe',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          SizedBox(height: 6),
-                          Text(
-                            'Activate Lost Pet Mode to help others contact you if your pet goes missing.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.black54,
-                              height: 1.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 26),
-
-              _sectionTitle(Icons.pets, 'Select Your Pet'),
-
-              const SizedBox(height: 13),
-
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 15,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: Colors.grey.shade300),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: selectedPet,
-                    isExpanded: true,
-                    icon: const Icon(Icons.keyboard_arrow_down),
-                    items: pets.map((pet) {
-                      return DropdownMenuItem(
-                        value: pet,
-                        child: Row(
+                      SizedBox(width: 15),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.pets, color: green),
-                            const SizedBox(width: 12),
                             Text(
-                              pet,
-                              style: const TextStyle(fontSize: 16),
+                              'Keep Your Pet Safe',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            SizedBox(height: 6),
+                            Text(
+                              'Activate Lost Pet Mode when your pet goes missing.',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.black54,
+                              ),
                             ),
                           ],
                         ),
-                      );
-                    }).toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() {
-                          selectedPet = value;
-                        });
-                      }
-                    },
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 26),
-
-              _sectionTitle(
-                Icons.shield_outlined,
-                'Current Status',
-              ),
-
-              const SizedBox(height: 13),
-
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: lightGreen,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: green.withValues(alpha: 0.18),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const CircleAvatar(
-                      radius: 25,
-                      backgroundColor: Colors.white,
-                      child: Icon(
-                        Icons.check_circle_outline,
-                        color: green,
-                        size: 28,
                       ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                const Text(
+                  'Select Your Pet',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                DropdownButtonFormField<String>(
+                  key: ValueKey(currentId),
+                  initialValue: currentId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Normal Mode',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
+                  ),
+                  items: pets.map((pet) {
+                    final name =
+                        (pet.data()['name'] ?? 'Unnamed Pet').toString();
+
+                    return DropdownMenuItem(
+                      value: pet.id,
+                      child: Text(name),
+                    );
+                  }).toList(),
+                  onChanged: isRequesting
+                      ? null
+                      : (value) {
+                          setState(() => selectedPetId = value);
+                        },
+                ),
+
+                const SizedBox(height: 30),
+
+                const Text(
+                  'Current Status',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: isLost
+                        ? const Color(0xFFFFF1F2)
+                        : lightGreen,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        isLost
+                            ? Icons.warning_amber_rounded
+                            : Icons.check_circle_outline,
+                        color: isLost ? Colors.red : green,
+                        size: 34,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isLost ? 'Lost Pet Mode Active' : 'Normal Mode',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            '$selectedPet is currently marked as safe.',
-                            style: const TextStyle(
-                              color: Colors.black54,
-                              fontSize: 12,
+                            const SizedBox(height: 5),
+                            Text(
+                              isLost
+                                  ? '$petName is currently reported missing.'
+                                  : '$petName is currently marked as safe.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 30),
+
+                const Text(
+                  'Information Disclosure',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.black12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.lock_outline, color: green),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              isLost
+                                  ? 'Lost status is publicly visible'
+                                  : 'Owner Contact: Hidden',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 26),
-
-              _sectionTitle(
-                Icons.visibility_outlined,
-                'Information Disclosure',
-              ),
-
-              const SizedBox(height: 13),
-
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade200),
-                ),
-                child: const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.lock_outline, color: green),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Owner Contact: Hidden',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
+                      const SizedBox(height: 12),
+                      Text(
+                        isLost
+                            ? 'Your pet is marked as lost. Approved emergency contact details may be displayed to public finders based on your sharing preferences.'
+                            : 'Public QR scans display basic pet information. Activating Lost Pet Mode requires email verification.',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Colors.black54,
+                          height: 1.5,
                         ),
-                      ],
-                    ),
-                    SizedBox(height: 13),
-                    Text(
-                      'While Normal Mode is active, public QR scans only display basic pet information.',
-                      style: TextStyle(
-                        color: Colors.black54,
-                        fontSize: 12,
-                        height: 1.6,
                       ),
-                    ),
-                    SizedBox(height: 15),
-                    Divider(),
-                    SizedBox(height: 13),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.verified_user_outlined,
-                          color: green,
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Email Verification Required',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'To activate Lost Pet Mode, verify your identity using your registered email address.',
-                      style: TextStyle(
-                        color: Colors.black54,
-                        fontSize: 12,
-                        height: 1.6,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 30),
-
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: _activateLostPetMode,
-                  icon: const Icon(
-                    Icons.notifications_active_outlined,
-                    color: Colors.white,
+                    ],
                   ),
-                  label: const Text(
-                    'Activate Lost Pet Mode',
+                ),
+
+                const SizedBox(height: 30),
+
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: (isRequesting || isDeactivating)
+    ? null
+    : isLost
+        ? () => markAsFound(
+              petId: currentId,
+              petName: petName,
+            )
+        : () => requestOTP(
+              petId: currentId,
+              petName: petName,
+            ),
+                    icon: (isRequesting || isDeactivating)
+    ? const SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: Colors.white,
+        ),
+      )
+    : Icon(
+        isLost
+            ? Icons.check_circle_outline
+            : Icons.notifications_active_outlined,
+        color: Colors.white,
+      ),
+                    label: Text(
+  isDeactivating
+      ? 'Marking as Found...'
+      : isRequesting
+          ? 'Sending Verification Code...'
+          : isLost
+              ? 'Mark as Found'
+              : 'Activate Lost Pet Mode',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isLost
+    ? const Color(0xFFE74C5B)
+    : green,
+disabledBackgroundColor: Colors.grey,
+                      padding: const EdgeInsets.symmetric(vertical: 17),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                const Center(
+                  child: Text(
+                    'Email verification is required before activation.',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: green,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 17,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      fontSize: 12,
+                      color: Colors.grey,
                     ),
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 16),
-              // DEVELOPMENT PREVIEW ONLY
-SizedBox(
-  width: double.infinity,
-  child: TextButton.icon(
-    onPressed: () {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => LostPetActiveScreen(
-            petName: selectedPet,
-          ),
-        ),
-      );
-    },
-    icon: const Icon(Icons.visibility_outlined),
-    label: const Text('Preview Active State (Demo)'),
-    style: TextButton.styleFrom(
-      foregroundColor: green,
-    ),
-  ),
-),
-
-const SizedBox(height: 12),
-
-              const Center(
-                child: Text(
-                  'Your emergency contact will only be shared after successful verification and activation.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.grey,
-                    fontSize: 11,
-                    height: 1.5,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

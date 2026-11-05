@@ -6,6 +6,7 @@ import 'add_appointment_screen.dart';
 import 'appointment_details_screen.dart';
 import 'add_medical_note_screen.dart';
 import 'medical_note_details_screen.dart';
+import 'reminders_screen.dart';
 
 class HealthRecordsScreen extends StatefulWidget {
   final String petId;
@@ -55,10 +56,28 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-        
+
 actions: [
+
+IconButton(
+  tooltip: 'View Reminders',
+  icon: const Icon(
+    Icons.notifications_none_outlined,
+    color: green,
+    size: 26,
+  ),
+  onPressed: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const RemindersScreen(),
+      ),
+    );
+  },
+),
+
   IconButton(
-    
+
 onPressed: () {
   if (selectedTab == 0) {
     Navigator.push(
@@ -103,7 +122,7 @@ onPressed: () {
       body: SafeArea(
         child: Column(
           children: [
-           
+
             // PET HEADER
             StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: FirebaseFirestore.instance
@@ -237,7 +256,7 @@ onPressed: () {
             ),
 
 
-            
+
 // TAB BAR
 Container(
   width: double.infinity,
@@ -367,8 +386,8 @@ Container(
 
           const SizedBox(height: 14),
 
-          
-          
+
+
 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
   stream: FirebaseFirestore.instance
       .collection('pets')
@@ -427,7 +446,7 @@ StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     return Column(
       children: [
         for (int i = 0; i < vaccinations.length; i++) ...[
-          
+
 InkWell(
   borderRadius: BorderRadius.circular(16),
   onTap: () {
@@ -441,7 +460,7 @@ InkWell(
       ),
     );
   },
-  
+
 child: _VaccinationCard(
   vaccine: (vaccinations[i].data()['vaccineName'] ?? '').toString(),
   date: formatTimestamp(
@@ -529,11 +548,18 @@ child: _VaccinationCard(
 
                 const SizedBox(width: 8),
 
-                OutlinedButton.icon(
-                  onPressed: () {
-                    // Reminder screen later
-                  },
-                  icon: const Icon(
+
+OutlinedButton.icon(
+  onPressed: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const RemindersScreen(),
+      ),
+    );
+  },
+  icon: const Icon(
+
                     Icons.notifications_none,
                     size: 15,
                   ),
@@ -570,8 +596,8 @@ child: _VaccinationCard(
   // APPOINTMENTS
   // =========================================================
 
-  
- 
+
+
 Widget _appointmentsPage() {
   return SingleChildScrollView(
     padding: const EdgeInsets.all(20),
@@ -702,7 +728,7 @@ Widget _appointmentsPage() {
                               ? 'Overdue'
                               : status;
 
-                      
+
 return InkWell(
   borderRadius: BorderRadius.circular(16),
   onTap: () {
@@ -747,7 +773,7 @@ return InkWell(
   // MEDICAL NOTES
   // =========================================================
 
-  
+
 Widget _medicalNotesPage() {
   return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
     stream: FirebaseFirestore.instance
@@ -982,7 +1008,7 @@ for (final dayEntries in groupedEntries.values) {
   // TESTS
   // =========================================================
 
-  
+
 Widget _testsPage() {
   return SingleChildScrollView(
     padding: const EdgeInsets.all(20),
@@ -1039,8 +1065,8 @@ class _VaccinationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const green = Color(0xFF0F9D58);
- 
-  
+
+
 final today = DateUtils.dateOnly(DateTime.now());
 
 final vaccinatedOn = vaccinationDate == null
@@ -1188,7 +1214,7 @@ if (due == null) {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              
+
 Container(
   padding: const EdgeInsets.symmetric(
     horizontal: 8,
@@ -1222,7 +1248,7 @@ Container(
 
               const SizedBox(height: 7),
 
-              
+
 Text(
   nextDoseStatus,
   style: TextStyle(

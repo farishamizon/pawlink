@@ -1,6 +1,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'add_appointment_screen.dart';
 
 class AppointmentDetailsScreen extends StatelessWidget {
   final String petId;
@@ -69,6 +71,218 @@ class AppointmentDetailsScreen extends StatelessWidget {
       ),
     );
   }
+
+
+Future<void> completeAppointment(BuildContext context) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Complete Appointment?'),
+      content: const Text(
+        'Confirm that this appointment has been completed.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Back'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Confirm'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('Please log in again.');
+    }
+
+    final db = FirebaseFirestore.instance;
+
+    final appointmentRef = db
+        .collection('pets')
+        .doc(petId)
+        .collection('appointments')
+        .doc(appointmentId);
+
+    final reminderRef = db
+        .collection('reminders')
+        .doc('appointment_$appointmentId');
+
+    final reminderSnapshot = await reminderRef.get(
+      const GetOptions(source: Source.server),
+    );
+
+    if (reminderSnapshot.exists &&
+        reminderSnapshot.data()?['ownerId'] != user.uid) {
+      throw Exception('Reminder ownership mismatch.');
+    }
+
+    final batch = db.batch();
+
+    batch.update(appointmentRef, {
+      'status': 'Completed',
+      'completedAt': FieldValue.serverTimestamp(),
+    });
+
+    if (reminderSnapshot.exists) {
+      batch.update(reminderRef, {
+        'status': 'completed',
+      });
+    }
+
+    await batch.commit();
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Appointment and reminder marked as completed!',
+        ),
+        backgroundColor: green,
+      ),
+    );
+  } on FirebaseException catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Failed to complete appointment: ${e.message ?? e.code}',
+        ),
+        backgroundColor: Colors.red,
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+  SnackBar(
+    content: Text('Failed to complete appointment: $e'),
+    backgroundColor: Colors.red,
+  ),
+);
+  }
+}
+
+
+Future<void> cancelAppointment(BuildContext context) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Cancel Appointment?'),
+      content: const Text(
+        'This appointment will be marked as cancelled. '
+        'Its linked reminder will be checked separately.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Back'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Cancel Appointment'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('Please log in again.');
+    }
+
+    final db = FirebaseFirestore.instance;
+
+    final appointmentRef = db
+        .collection('pets')
+        .doc(petId)
+        .collection('appointments')
+        .doc(appointmentId);
+
+
+    // Find existing reminders owned by the current user.
+    final remindersSnapshot = await db
+        .collection('reminders')
+        .where('ownerId', isEqualTo: user.uid)
+        .get(const GetOptions(source: Source.server));
+
+    final linkedReminders = remindersSnapshot.docs.where((doc) {
+      final data = doc.data();
+
+      final matchesSource =
+          data['sourceType'] == 'appointment' &&
+          data['sourceId'] == appointmentId &&
+          data['petId'] == petId;
+
+      final matchesKnownId =
+          doc.id == 'appointment_$appointmentId';
+
+      return data['petId'] == petId &&
+          (matchesSource || matchesKnownId);
+    }).toList();
+
+
+    final batch = db.batch();
+
+batch.update(appointmentRef, {
+  'status': 'Cancelled',
+  'cancelledAt': FieldValue.serverTimestamp(),
+});
+
+for (final reminder in linkedReminders) {
+  batch.delete(reminder.reference);
+}
+
+await batch.commit();
+
+if (!context.mounted) return;
+
+ScaffoldMessenger.of(context).showSnackBar(
+  const SnackBar(
+    content: Text(
+      'Appointment cancelled and linked reminder removed!',
+    ),
+    backgroundColor: green,
+  ),
+);
+
+  } on FirebaseException catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Failed to cancel appointment: ${e.code} - ${e.message}',
+        ),
+        backgroundColor: Colors.red,
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Failed to cancel appointment: $e'),
+        backgroundColor: Colors.red,
+      ),
+    );
+  }
+}
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -234,69 +448,45 @@ class AppointmentDetailsScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                
+
 const SizedBox(height: 24),
 
 if (status == 'Scheduled') ...[
+
+SizedBox(
+  width: double.infinity,
+  height: 50,
+  child: OutlinedButton.icon(
+    onPressed: () {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => AddAppointmentScreen(
+            petId: petId,
+            appointmentId: appointmentId,
+          ),
+        ),
+      );
+    },
+    icon: const Icon(Icons.edit_outlined),
+    label: const Text('Edit Appointment'),
+    style: OutlinedButton.styleFrom(
+      foregroundColor: green,
+      side: const BorderSide(color: green),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      ),
+    ),
+  ),
+),
+
+const SizedBox(height: 12),
+
   SizedBox(
     width: double.infinity,
     height: 50,
     child: ElevatedButton.icon(
-      onPressed: () async {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Complete Appointment?'),
-            content: const Text(
-              'Confirm that this appointment has been completed.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () =>
-                    Navigator.pop(dialogContext, false),
-                child: const Text('Back'),
-              ),
-              TextButton(
-                onPressed: () =>
-                    Navigator.pop(dialogContext, true),
-                child: const Text('Confirm'),
-              ),
-            ],
-          ),
-        );
-
-        if (confirmed != true || !context.mounted) return;
-
-        try {
-          await FirebaseFirestore.instance
-              .collection('pets')
-              .doc(petId)
-              .collection('appointments')
-              .doc(appointmentId)
-              .update({
-            'status': 'Completed',
-            'completedAt': FieldValue.serverTimestamp(),
-          });
-
-          if (!context.mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Appointment marked as completed!'),
-            ),
-          );
-        } on FirebaseException catch (e) {
-          if (!context.mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Failed to update appointment: ${e.message ?? e.code}',
-              ),
-            ),
-          );
-        }
-      },
+      onPressed: () => completeAppointment(context),
       icon: const Icon(Icons.check_circle_outline),
       label: const Text('Mark as Completed'),
       style: ElevatedButton.styleFrom(
@@ -315,61 +505,7 @@ if (status == 'Scheduled') ...[
     width: double.infinity,
     height: 50,
     child: OutlinedButton.icon(
-      onPressed: () async {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Cancel Appointment?'),
-            content: const Text(
-              'This appointment will be marked as cancelled.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () =>
-                    Navigator.pop(dialogContext, false),
-                child: const Text('Back'),
-              ),
-              TextButton(
-                onPressed: () =>
-                    Navigator.pop(dialogContext, true),
-                child: const Text('Cancel Appointment'),
-              ),
-            ],
-          ),
-        );
-
-        if (confirmed != true || !context.mounted) return;
-
-        try {
-          await FirebaseFirestore.instance
-              .collection('pets')
-              .doc(petId)
-              .collection('appointments')
-              .doc(appointmentId)
-              .update({
-            'status': 'Cancelled',
-            'cancelledAt': FieldValue.serverTimestamp(),
-          });
-
-          if (!context.mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Appointment cancelled successfully.'),
-            ),
-          );
-        } on FirebaseException catch (e) {
-          if (!context.mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Failed to cancel appointment: ${e.message ?? e.code}',
-              ),
-            ),
-          );
-        }
-      },
+      onPressed: () => cancelAppointment(context),
       icon: const Icon(Icons.cancel_outlined),
       label: const Text('Cancel Appointment'),
       style: OutlinedButton.styleFrom(

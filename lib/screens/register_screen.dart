@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/google_auth_service.dart';
 import 'dashboard_screen.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -120,8 +121,20 @@ Future<void> registerUser() async {
     }
 
     await user.updateDisplayName(name);
-    await user.sendEmailVerification();
 
+await FirebaseFirestore.instance
+    .collection('users')
+    .doc(user.uid)
+    .set({
+  'fullName': name,
+  'phoneNumber': phone,
+  'allowPhoneDisclosure': false,
+  'allowEmailDisclosure': false,
+  'createdAt': FieldValue.serverTimestamp(),
+  'updatedAt': FieldValue.serverTimestamp(),
+});
+
+await user.sendEmailVerification();
     if (!mounted) return;
 
     await showDialog<void>(

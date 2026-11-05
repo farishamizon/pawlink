@@ -1,23 +1,25 @@
-
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+
 class AddAppointmentScreen extends StatefulWidget {
   final String petId;
+  final String? appointmentId;
 
   const AddAppointmentScreen({
     super.key,
     required this.petId,
+    this.appointmentId,
   });
+
 
   @override
   State<AddAppointmentScreen> createState() =>
       _AddAppointmentScreenState();
 }
 
-class _AddAppointmentScreenState
-    extends State<AddAppointmentScreen> {
+class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
   static const green = Color(0xFF0F9D58);
   static const lightGreen = Color(0xFFF0FAF4);
 
@@ -39,6 +41,80 @@ class _AddAppointmentScreenState
     'Dental Care',
     'Other',
   ];
+
+
+bool isLoading = false;
+
+bool get isEditing => widget.appointmentId != null;
+
+@override
+void initState() {
+  super.initState();
+  if (isEditing) {
+    loadAppointment();
+  }
+}
+
+Future<void> loadAppointment() async {
+  setState(() => isLoading = true);
+
+  try {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('Please log in again.');
+    }
+
+    final db = FirebaseFirestore.instance;
+    final pet = await db.collection('pets')
+        .doc(widget.petId)
+        .get(const GetOptions(source: Source.server));
+
+    if (!pet.exists || pet.data()?['ownerId'] != user.uid) {
+      throw StateError('Pet not found or access denied.');
+    }
+
+    final snapshot = await db
+        .collection('pets')
+        .doc(widget.petId)
+        .collection('appointments')
+        .doc(widget.appointmentId!)
+        .get(const GetOptions(source: Source.server));
+
+    if (!snapshot.exists) {
+      throw StateError('Appointment not found.');
+    }
+
+    final data = snapshot.data()!;
+    if ((data['status'] ?? 'Scheduled') != 'Scheduled') {
+      throw StateError('Only scheduled appointments can be edited.');
+    }
+
+    final date = (data['appointmentDate'] as Timestamp).toDate();
+
+    if (!mounted) return;
+
+    setState(() {
+      appointmentType =
+          (data['appointmentType'] ?? 'Check-up').toString();
+      clinicController.text = (data['clinic'] ?? '').toString();
+      notesController.text = (data['notes'] ?? '').toString();
+      appointmentDate = DateTime(date.year, date.month, date.day);
+      appointmentTime = TimeOfDay.fromDateTime(date);
+    });
+  } catch (e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Unable to load appointment: $e'),
+        backgroundColor: Colors.red,
+      ),
+    );
+    Navigator.pop(context);
+  } finally {
+    if (mounted) setState(() => isLoading = false);
+  }
+}
+
 
   @override
   void dispose() {
@@ -205,107 +281,202 @@ class _AddAppointmentScreenState
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
-  
-Future<void> saveAppointment() async {
-  if (isSaving) return;
+  // ==========================================
+  // SAVE APPOINTMENT + AUTOMATIC REMINDER
+  // ==========================================
 
-  if (!_formKey.currentState!.validate()) return;
+  Future<void> saveAppointment() async {
+    if (isSaving) return;
 
-  if (appointmentDate == null || appointmentTime == null) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Please select an appointment date and time.',
+    if (!_formKey.currentState!.validate()) return;
+
+    if (appointmentDate == null || appointmentTime == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please select an appointment date and time.',
+          ),
         ),
-      ),
+      );
+      return;
+    }
+
+    final selectedDateTime = DateTime(
+      appointmentDate!.year,
+      appointmentDate!.month,
+      appointmentDate!.day,
+      appointmentTime!.hour,
+      appointmentTime!.minute,
     );
-    return;
-  }
 
-  final selectedDateTime = DateTime(
-    appointmentDate!.year,
-    appointmentDate!.month,
-    appointmentDate!.day,
-    appointmentTime!.hour,
-    appointmentTime!.minute,
-  );
-
-  if (!selectedDateTime.isAfter(DateTime.now())) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Appointment date and time must be in the future.',
+    if (!selectedDateTime.isAfter(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Appointment date and time must be in the future.',
+          ),
         ),
-      ),
-    );
-    return;
-  }
+      );
+      return;
+    }
 
-  final user = FirebaseAuth.instance.currentUser;
+    final user = FirebaseAuth.instance.currentUser;
 
-  if (user == null) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Please log in again.'),
-      ),
-    );
-    return;
-  }
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please log in again.'),
+        ),
+      );
+      return;
+    }
 
-  setState(() {
-    isSaving = true;
-  });
-
-  try {
-    await FirebaseFirestore.instance
-        .collection('pets')
-        .doc(widget.petId)
-        .collection('appointments')
-        .add({
-      'appointmentType': appointmentType,
-      'appointmentDate': Timestamp.fromDate(selectedDateTime),
-      'clinic': clinicController.text.trim(),
-      'notes': notesController.text.trim(),
-      'status': 'Scheduled',
-      'createdAt': FieldValue.serverTimestamp(),
+    setState(() {
+      isSaving = true;
     });
 
-    if (!mounted) return;
+    try {
+      final firestore = FirebaseFirestore.instance;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Appointment added successfully!'),
-      ),
-    );
+      // Retrieve the pet and verify ownership.
+      final petSnapshot = await firestore
+          .collection('pets')
+          .doc(widget.petId)
+          .get();
 
-    Navigator.pop(context, true);
-  } on FirebaseException catch (e) {
-    if (!mounted) return;
+      if (!petSnapshot.exists ||
+          petSnapshot.data()?['ownerId'] != user.uid) {
+        throw FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'permission-denied',
+          message: 'Pet not found or access denied.',
+        );
+      }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Failed to save appointment: ${e.message ?? e.code}',
-        ),
-      ),
-    );
-  } catch (e) {
-    if (!mounted) return;
+      final petName =
+          (petSnapshot.data()?['name'] ?? 'Unknown Pet').toString();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Failed to save appointment: $e'),
-      ),
-    );
-  } finally {
-    if (mounted) {
-      setState(() {
-        isSaving = false;
-      });
-    }
+
+final appointmentRef = firestore
+    .collection('pets')
+    .doc(widget.petId)
+    .collection('appointments')
+    .doc(widget.appointmentId);
+
+final batch = firestore.batch();
+
+if (isEditing) {
+  final existing = await appointmentRef.get(
+    const GetOptions(source: Source.server),
+  );
+
+  if (!existing.exists ||
+      existing.data()?['status'] != 'Scheduled') {
+    throw StateError('Appointment is no longer editable.');
   }
+
+  // Locate existing linked reminders without directly reading
+  // a potentially nonexistent deterministic document.
+  final reminders = await firestore
+      .collection('reminders')
+      .where('ownerId', isEqualTo: user.uid)
+      .get(const GetOptions(source: Source.server));
+
+  final linked = reminders.docs.where((doc) {
+    final data = doc.data();
+    return data['petId'] == widget.petId &&
+        ((data['sourceType'] == 'appointment' &&
+          data['sourceId'] == appointmentRef.id) ||
+         doc.id == 'appointment_${appointmentRef.id}');
+  }).toList();
+
+  batch.update(appointmentRef, {
+    'appointmentType': appointmentType,
+    'appointmentDate': Timestamp.fromDate(selectedDateTime),
+    'clinic': clinicController.text.trim(),
+    'notes': notesController.text.trim(),
+  });
+
+  for (final reminder in linked) {
+    batch.update(reminder.reference, {
+      'title': 'Vet Appointment - $appointmentType',
+      'reminderDateTime': Timestamp.fromDate(selectedDateTime),
+      'notes': notesController.text.trim(),
+    });
+  }
+} else {
+  final reminderRef = firestore
+      .collection('reminders')
+      .doc('appointment_${appointmentRef.id}');
+
+  batch.set(appointmentRef, {
+    'appointmentType': appointmentType,
+    'appointmentDate': Timestamp.fromDate(selectedDateTime),
+    'clinic': clinicController.text.trim(),
+    'notes': notesController.text.trim(),
+    'status': 'Scheduled',
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+
+  batch.set(reminderRef, {
+    'ownerId': user.uid,
+    'petId': widget.petId,
+    'petName': petName,
+    'title': 'Vet Appointment - $appointmentType',
+    'type': 'Vet Appointment',
+    'reminderDateTime': Timestamp.fromDate(selectedDateTime),
+    'notes': notesController.text.trim(),
+    'status': 'upcoming',
+    'createdAt': FieldValue.serverTimestamp(),
+    'sourceType': 'appointment',
+    'sourceId': appointmentRef.id,
+    'sourceSlot': 'appointment',
+  });
 }
 
+await batch.commit();
+
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Appointment and reminder saved successfully!',
+          ),
+          backgroundColor: green,
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } on FirebaseException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to save appointment: ${e.message ?? e.code}',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save appointment: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isSaving = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -322,8 +493,8 @@ Future<void> saveAppointment() async {
           ),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Add Appointment',
+       title: Text(
+  isEditing ? 'Edit Appointment' : 'Add Appointment',
           style: TextStyle(
             color: Color(0xFF222222),
             fontSize: 20,
@@ -331,7 +502,9 @@ Future<void> saveAppointment() async {
           ),
         ),
       ),
-      body: SingleChildScrollView(
+      body: isLoading
+    ? const Center(child: CircularProgressIndicator(color: green))
+    : SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Form(
           key: _formKey,
@@ -445,8 +618,10 @@ Future<void> saveAppointment() async {
                   onPressed: isSaving ? null : saveAppointment,
                   icon: const Icon(Icons.check),
                   label: Text(
-  isSaving ? 'Saving...' : 'Save Appointment',
-                    style: TextStyle(
+                    isSaving
+    ? 'Saving...'
+    : isEditing ? 'Update Appointment' : 'Save Appointment',
+                    style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.bold,
                     ),

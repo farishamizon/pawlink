@@ -1,12 +1,14 @@
-
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 class EmailOTPScreen extends StatefulWidget {
+  final String petId;
   final String petName;
 
   const EmailOTPScreen({
     super.key,
+    required this.petId,
     required this.petName,
   });
 
@@ -18,10 +20,14 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
   static const Color green = Color(0xFF0F9D58);
   static const Color lightGreen = Color(0xFFF0F9F3);
 
-  final TextEditingController otpController = TextEditingController();
-  final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+  final otpController = TextEditingController();
+  final formKey = GlobalKey<FormState>();
+
+  final FirebaseFunctions functions =
+      FirebaseFunctions.instanceFor(region: 'asia-southeast1');
 
   bool isSubmitting = false;
+  bool isResending = false;
 
   @override
   void dispose() {
@@ -29,26 +35,86 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
     super.dispose();
   }
 
-  void _verifyOTP() {
-    if (!formKey.currentState!.validate()) return;
+  void showMessage(String message) {
+    if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'OTP backend verification is not connected yet.',
-        ),
-      ),
+      SnackBar(content: Text(message)),
     );
   }
 
-  void _resendOTP() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Resend OTP will be available after backend integration.',
+  String errorMessage(Object error) {
+    if (error is FirebaseFunctionsException) {
+      return error.message ?? 'Verification failed.';
+    }
+
+    return 'Something went wrong. Please try again.';
+  }
+
+  Future<void> verifyOTP() async {
+    if (isSubmitting || isResending) return;
+
+    if (!formKey.currentState!.validate()) return;
+
+    setState(() => isSubmitting = true);
+
+    try {
+      final callable = functions.httpsCallable('verifyLostPetOTP');
+
+      final result = await callable.call<Map<String, dynamic>>({
+        'petId': widget.petId,
+        'code': otpController.text.trim(),
+      });
+
+      if (result.data['success'] != true) {
+        throw Exception('Verification was not successful.');
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Lost Pet Mode activated for ${widget.petName}!',
+          ),
+          backgroundColor: green,
         ),
-      ),
-    );
+      );
+
+      Navigator.pop(context, true);
+    } catch (error) {
+      showMessage(errorMessage(error));
+    } finally {
+      if (mounted) {
+        setState(() => isSubmitting = false);
+      }
+    }
+  }
+
+  Future<void> resendOTP() async {
+    if (isSubmitting || isResending) return;
+
+    setState(() => isResending = true);
+
+    try {
+      final callable = functions.httpsCallable('requestLostPetOTP');
+
+      await callable.call<Map<String, dynamic>>({
+        'petId': widget.petId,
+      });
+
+      otpController.clear();
+
+      showMessage(
+        'A new verification code has been sent.',
+      );
+    } catch (error) {
+      showMessage(errorMessage(error));
+    } finally {
+      if (mounted) {
+        setState(() => isResending = false);
+      }
+    }
   }
 
   @override
@@ -58,19 +124,9 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new,
-            color: green,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
         title: const Text(
           'Email Verification',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       body: SafeArea(
@@ -79,18 +135,13 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
           child: Form(
             key: formKey,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 const SizedBox(height: 25),
 
-                Container(
-                  width: 100,
-                  height: 100,
-                  decoration: const BoxDecoration(
-                    color: lightGreen,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
+                const CircleAvatar(
+                  radius: 50,
+                  backgroundColor: lightGreen,
+                  child: Icon(
                     Icons.mark_email_read_outlined,
                     color: green,
                     size: 48,
@@ -133,11 +184,8 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Demo screen: No verification email has been sent yet.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.black87,
-                          ),
+                          'Your verification code expires after 5 minutes. Check your inbox and spam folder.',
+                          style: TextStyle(fontSize: 12),
                         ),
                       ),
                     ],
@@ -151,7 +199,6 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                   child: Text(
                     'Verification Code',
                     style: TextStyle(
-                      fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -207,16 +254,19 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: _verifyOTP,
+                    onPressed: isSubmitting || isResending
+                        ? null
+                        : verifyOTP,
                     icon: const Icon(
                       Icons.verified_user_outlined,
                       color: Colors.white,
                     ),
-                    label: const Text(
-                      'Verify & Activate',
-                      style: TextStyle(
+                    label: Text(
+                      isSubmitting
+                          ? 'Verifying...'
+                          : 'Verify & Activate',
+                      style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 16,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -245,10 +295,12 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: _resendOTP,
-                      child: const Text(
-                        'Resend Code',
-                        style: TextStyle(
+                      onPressed: isSubmitting || isResending
+                          ? null
+                          : resendOTP,
+                      child: Text(
+                        isResending ? 'Sending...' : 'Resend Code',
+                        style: const TextStyle(
                           color: green,
                           fontWeight: FontWeight.bold,
                         ),
@@ -266,12 +318,8 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                     borderRadius: BorderRadius.circular(15),
                   ),
                   child: const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.lock_outline,
-                        color: green,
-                      ),
+                      Icon(Icons.lock_outline, color: green),
                       SizedBox(width: 12),
                       Expanded(
                         child: Text(
