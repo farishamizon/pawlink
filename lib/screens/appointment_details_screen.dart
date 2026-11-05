@@ -283,6 +283,122 @@ ScaffoldMessenger.of(context).showSnackBar(
 }
 
 
+Future<void> deleteAppointment(BuildContext context) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Delete Appointment?'),
+      content: const Text(
+        'This appointment and its linked reminders will be '
+        'permanently deleted. This action cannot be undone.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Back'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.red,
+          ),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw StateError('Please log in again.');
+    }
+
+    final db = FirebaseFirestore.instance;
+
+    final petSnapshot = await db
+        .collection('pets')
+        .doc(petId)
+        .get(const GetOptions(source: Source.server));
+
+    if (!petSnapshot.exists ||
+        petSnapshot.data()?['ownerId'] != user.uid) {
+      throw StateError('Pet not found or access denied.');
+    }
+
+    final appointmentRef = db
+        .collection('pets')
+        .doc(petId)
+        .collection('appointments')
+        .doc(appointmentId);
+
+    final appointmentSnapshot = await appointmentRef.get(
+      const GetOptions(source: Source.server),
+    );
+
+    if (!appointmentSnapshot.exists) {
+      throw StateError('Appointment not found.');
+    }
+
+    final remindersSnapshot = await db
+        .collection('reminders')
+        .where('ownerId', isEqualTo: user.uid)
+        .get(const GetOptions(source: Source.server));
+
+    final linkedReminders = remindersSnapshot.docs.where((doc) {
+      final data = doc.data();
+
+      return data['petId'] == petId &&
+          ((data['sourceType'] == 'appointment' &&
+                data['sourceId'] == appointmentId) ||
+              doc.id == 'appointment_$appointmentId');
+    }).toList();
+
+    final batch = db.batch();
+
+    batch.delete(appointmentRef);
+
+    for (final reminder in linkedReminders) {
+      batch.delete(reminder.reference);
+    }
+
+    await batch.commit();
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Appointment deleted successfully!'),
+        backgroundColor: green,
+      ),
+    );
+
+    Navigator.pop(context, true);
+  } on FirebaseException catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Failed to delete appointment: ${e.message ?? e.code}',
+        ),
+        backgroundColor: Colors.red,
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Failed to delete appointment: $e'),
+        backgroundColor: Colors.red,
+      ),
+    );
+  }
+}
+
 
   @override
   Widget build(BuildContext context) {
@@ -518,6 +634,27 @@ const SizedBox(height: 12),
     ),
   ),
 ],
+
+
+const SizedBox(height: 12),
+
+SizedBox(
+  width: double.infinity,
+  height: 50,
+  child: OutlinedButton.icon(
+    onPressed: () => deleteAppointment(context),
+    icon: const Icon(Icons.delete_outline),
+    label: const Text('Delete Appointment'),
+    style: OutlinedButton.styleFrom(
+      foregroundColor: Colors.red.shade700,
+      side: BorderSide(color: Colors.red.shade300),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      ),
+    ),
+  ),
+),
+
 
               ],
             ),
