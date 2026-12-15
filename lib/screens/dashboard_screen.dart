@@ -1,419 +1,311 @@
-import 'package:flutter/material.dart';
+import 'pet_portrait.dart';
+import 'dashboard_header.dart';
 
+import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
+
+import '../services/reminder_timing.dart';
+import '../theme/pawlink_style.dart';
+import 'add_pet_screen.dart';
+import 'alerts_screen.dart';
+import 'found_pet_reports_screen.dart';
+import 'lost_pet_mode_screen.dart';
+import 'pet_profile_screen.dart';
 import 'pets_screen.dart';
 import 'reminders_screen.dart';
-import 'add_pet_screen.dart';
 import 'select_pet_qr_screen.dart';
-import 'lost_pet_mode_screen.dart';
-import 'alerts_screen.dart';
-import 'activity_history_screen.dart';
 import 'user_profile_screen.dart';
-import 'found_pet_reports_screen.dart';
 
-class DashboardScreen extends StatefulWidget {
+import 'package:flutter/foundation.dart';
+
+typedef DashboardPet = ({
+  String id,
+  String name,
+  String species,
+  String photoUrl,
+});
+
+enum DashboardDestination {
+  pets,
+  reminders,
+  alerts,
+  profile,
+  addPet,
+  qrCode,
+  lostPetMode,
+  foundPetReports,
+}
+
+class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
   @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
+  Widget build(BuildContext context) {
+    final owner = FirebaseAuth.instance.currentUser;
+    final db = FirebaseFirestore.instance;
+    final uid = owner?.uid;
+    return OwnerDashboard(
+      ownerName: uid == null
+          ? null
+          : db.collection('users').doc(uid).snapshots().map((event) {
+              for (final field in ['fullName', 'name', 'displayName']) {
+                final value = event.data()?[field];
+                if (value is String && value.trim().isNotEmpty) {
+                  return value.trim();
+                }
+              }
+              return owner?.displayName?.trim() ?? '';
+            }),
+      fallbackName: owner?.displayName?.trim() ?? '',
+      unreadAlerts: uid == null
+          ? null
+          : db
+                .collection('notifications')
+                .where('userId', isEqualTo: uid)
+                .where('isRead', isEqualTo: false)
+                .snapshots()
+                .map((event) => event.docs.isNotEmpty),
+      pets: uid == null
+          ? null
+          : db
+                .collection('pets')
+                .where('ownerId', isEqualTo: uid)
+                .snapshots()
+                .map(
+                  (event) => event.docs.map((doc) {
+                    final pet = doc.data();
+                    return (
+                      id: doc.id,
+                      name: (pet['name'] ?? 'Pet').toString(),
+                      species: (pet['species'] ?? '').toString(),
+                      photoUrl: (pet['photoUrl'] ?? '').toString(),
+                    );
+                  }).toList(),
+                ),
+      onOpenPet: (petId) => Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => PetProfileScreen(petId: petId)),
+      ),
+      reminders: uid == null
+          ? null
+          : db
+                .collection('reminders')
+                .where('ownerId', isEqualTo: uid)
+                .snapshots()
+                .map((event) => event.docs.map((doc) => doc.data()).toList()),
+      onOpen: (destination) => Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => switch (destination) {
+            DashboardDestination.pets => const PetsScreen(),
+            DashboardDestination.reminders => const RemindersScreen(),
+            DashboardDestination.alerts => const AlertsScreen(),
+            DashboardDestination.profile => const UserProfileScreen(),
+            DashboardDestination.addPet => const AddPetScreen(),
+            DashboardDestination.qrCode => const SelectPetQRScreen(),
+            DashboardDestination.lostPetMode => const LostPetModeScreen(),
+            DashboardDestination.foundPetReports =>
+              const FoundPetReportsScreen(),
+          },
+        ),
+      ),
+    );
+  }
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
-  static const Color pawGreen = Color(0xFF119447);
-  static const Color lightGreen = Color(0xFFF0F9F3);
+class OwnerDashboard extends StatelessWidget {
+  const OwnerDashboard({
+    super.key,
+    required this.onOpen,
+    required this.onOpenPet,
+    this.ownerName,
+    this.fallbackName = '',
+    this.unreadAlerts,
+    this.pets,
+    this.reminders,
+  });
 
-  int selectedIndex = 0;
+  final ValueChanged<DashboardDestination> onOpen;
+  final ValueChanged<String> onOpenPet;
+  final Stream<String>? ownerName;
+  final String fallbackName;
+  final Stream<bool>? unreadAlerts;
+  final Stream<List<DashboardPet>>? pets;
+  final Stream<List<Map<String, dynamic>>>? reminders;
+
+  static const _navigation = [
+    DashboardDestination.pets,
+    DashboardDestination.reminders,
+    DashboardDestination.alerts,
+    DashboardDestination.profile,
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 17.5;
+    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    final desktop =
+        kIsWeb && MediaQuery.sizeOf(context).width >= 1200 && !largeText;
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: PawLinkStyle.midnight,
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: SafeArea(
+          child: Row(
             children: [
-              // TOP BAR
-              Row(
-                children: [
-                  const Spacer(),
-                  Stack(
-                    children: [
-                      IconButton(
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => const AlertsScreen(),
-                            ),
-                          );
-
-                          if (mounted) {
-                            setState(() {});
-                          }
-                        },
-
-                        icon: const Icon(
-                          Icons.notifications_none_rounded,
-                          size: 28,
-                        ),
-                      ),
-                      if (AlertsScreen.hasUnreadAlerts)
-                        Positioned(
-                          right: 9,
-                          top: 8,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: Colors.red,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 5),
-
-              // GREETING
-              const Text(
-                'Welcome back,',
-                style: TextStyle(color: Colors.grey, fontSize: 13),
-              ),
-
-              const SizedBox(height: 3),
-
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Farisha 🐾',
-                      style: TextStyle(
-                        color: pawGreen,
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-
-                  Container(
-                    width: 62,
-                    height: 62,
-                    decoration: BoxDecoration(
-                      color: lightGreen,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFFD5EDDD),
-                        width: 2,
-                      ),
-                    ),
-                    child: const Icon(Icons.pets, color: pawGreen, size: 31),
-                  ),
-                ],
-              ),
-
-              const Text(
-                "Let's keep your furry friends\nhappy and healthy!",
-                style: TextStyle(
-                  color: Colors.black54,
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // PET SUMMARY
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(17),
-                decoration: BoxDecoration(
-                  color: lightGreen,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFFDCEFE2)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 45,
-                      height: 45,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.pets, color: pawGreen),
-                    ),
-
-                    const SizedBox(width: 12),
-
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Total Registered Pets',
-                            style: TextStyle(
-                              color: Colors.black54,
-                              fontSize: 11,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            '2',
-                            style: TextStyle(
-                              color: pawGreen,
-                              fontSize: 27,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          InkWell(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const PetsScreen(),
-                                ),
-                              );
-                            },
-                            child: const Text(
-                              'View all pets ›',
-                              style: TextStyle(
-                                color: pawGreen,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    _petAvatar('Milo', Icons.pets),
-                    const SizedBox(width: 8),
-                    _petAvatar('Luna', Icons.pets),
-
-                    const SizedBox(width: 8),
-
-                    Column(
-                      children: [
-                        InkWell(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const AddPetScreen(),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            width: 43,
-                            height: 43,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0xFFD4E9DB),
-                              ),
-                            ),
-                            child: const Icon(Icons.add, color: pawGreen),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text('Add Pet', style: TextStyle(fontSize: 9)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 25),
-
-              _sectionHeader('Upcoming Reminders', action: 'View All'),
-
-              const SizedBox(height: 11),
-
-              _reminderCard(
-                icon: Icons.shield_outlined,
-                title: 'Rabies Vaccine',
-                pet: 'Milo',
-                date: '20 September 2026',
-                status: '3 days left',
-              ),
-
-              const SizedBox(height: 10),
-
-              _reminderCard(
-                icon: Icons.medical_services_outlined,
-                title: 'Vet Appointment',
-                pet: 'Luna',
-                date: '25 September 2026',
-                status: '8 days left',
-              ),
-
-              const SizedBox(height: 26),
-
-              const Text(
-                'Quick Actions',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-
-              const SizedBox(height: 12),
-
-              Row(
-                children: [
-                  // ADD PET
-                  Expanded(
-                    child: _quickAction(
-                      icon: Icons.add,
-                      title: 'Add Pet',
-                      subtitle: 'Register new pet',
-                      color: pawGreen,
-                      background: const Color(0xFFF0F9F3),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const AddPetScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // QR CODE
-                  Expanded(
-                    child: _quickAction(
-                      icon: Icons.qr_code_rounded,
-                      title: 'QR Code',
-                      subtitle: 'View pet QR',
-                      color: const Color(0xFF3579B8),
-                      background: const Color(0xFFEFF6FC),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const SelectPetQRScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // LOST PET MODE
-                  Expanded(
-                    child: _quickAction(
-                      icon: Icons.notifications_active_outlined,
-                      title: 'Lost Pet Mode',
-                      subtitle: 'Activate now',
-                      color: const Color(0xFFE74C5B),
-                      background: const Color(0xFFFFF0F1),
-                      // Navigation will be added later.
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const LostPetModeScreen(),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 20),
-
-// FOUND PET REPORTS
-SizedBox(
-  width: double.infinity,
-  child: _quickAction(
-    icon: Icons.mark_email_unread_outlined,
-    title: 'Found Pet Reports',
-    subtitle: 'View reports submitted by people who found your missing pets',
-    color: const Color(0xFF8B5CF6),
-    background: const Color(0xFFF5F0FF),
-    onTap: () {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const FoundPetReportsScreen(),
-        ),
-      );
-    },
-  ),
-),
-
-const SizedBox(height: 27),
-
-_sectionHeader('Recent Activity'),
-
-              const SizedBox(height: 11),
-              InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const ActivityHistoryScreen(),
-                    ),
-                  );
-                },
-                borderRadius: BorderRadius.circular(15),
+              if (desktop) _desktopNavigation(),
+              Expanded(
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(15),
-                    border: Border.all(color: Colors.grey.shade200),
-                  ),
-                  child: const Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 22,
-                        backgroundColor: lightGreen,
-                        child: Icon(Icons.fact_check_outlined, color: pawGreen),
-                      ),
-                      SizedBox(width: 13),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  height: double.infinity,
+                  color: PawLinkStyle.ivory,
+                  child: LayoutBuilder(
+                    builder: (context, viewport) {
+                      final dense =
+                          viewport.maxHeight < 600 || viewport.maxWidth < 380;
+                      final room = largeText
+                          ? 0.0
+                          : ((viewport.maxHeight - 670) / 200).clamp(0.0, 1.0);
+                      final tabletPortrait =
+                          portrait && viewport.maxWidth >= 600;
+                      final tabletRoom = tabletPortrait && !largeText
+                          ? math.min(
+                              ((viewport.maxWidth - 600) / 200).clamp(0.0, 1.0),
+                              ((viewport.maxHeight - 720) / 400).clamp(
+                                0.0,
+                                1.0,
+                              ),
+                            )
+                          : 0.0;
+                      final short = viewport.maxHeight < 500 && !largeText;
+                      final gap = desktop
+                          ? 24.0
+                          : (short
+                                    ? 2.0
+                                    : dense
+                                    ? 4.0
+                                    : 8.0) +
+                                4 * room +
+                                12 * tabletRoom;
+                      final inset = desktop
+                          ? 32.0
+                          : viewport.maxWidth < 380
+                          ? 12.0
+                          : PawLinkStyle.inset;
+                      final wide =
+                          !portrait && viewport.maxWidth >= 720 && !largeText;
+                      final minContentHeight = tabletRoom > 0
+                          ? math.max(0.0, viewport.maxHeight - gap - 28)
+                          : room > 0 && viewport.maxWidth < 600
+                          ? viewport.maxHeight - gap - 60
+                          : 0.0;
+                      final summaryCards = [
+                        _petSummary(dense, room, tabletRoom, short),
+                        _reminderSummary(
+                          dense,
+                          viewport.maxHeight >= 650 ? 2 : 1,
+                          tabletRoom,
+                          short,
+                        ),
+                      ];
+
+                      final sections = [
+                        if (wide)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: summaryCards.first),
+                              SizedBox(width: gap),
+                              Expanded(child: summaryCards.last),
+                            ],
+                          )
+                        else
+                          ...summaryCards,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              "Milo's vaccination record",
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
+                              'Quick Actions',
+                              style: PawLinkStyle.title.copyWith(
+                                fontSize: short ? 11 : 16,
                               ),
                             ),
-                            SizedBox(height: 3),
-                            Text(
-                              'updated',
-                              style: TextStyle(
-                                color: Colors.black54,
-                                fontSize: 11,
-                              ),
-                            ),
-                            SizedBox(height: 3),
-                            Text(
-                              '1 hour ago',
-                              style: TextStyle(
-                                color: Colors.grey,
-                                fontSize: 10,
-                              ),
+                            SizedBox(height: dense ? 5 : 8),
+                            _actions(
+                              dense,
+                              largeText,
+                              room,
+                              portrait,
+                              tabletRoom,
                             ),
                           ],
                         ),
-                      ),
-                      Icon(Icons.chevron_right, color: Colors.grey),
-                    ],
+                      ];
+
+                      // This has zero scroll extent when all sections fit. Intrinsic
+                      // heights let the same view scroll with larger text or less room.
+                      return SingleChildScrollView(
+                        key: const Key('dashboard-scroll'),
+                        padding: EdgeInsets.only(bottom: gap),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: desktop ? 1280 : 960,
+                              minHeight: minContentHeight,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                DashboardHeader(
+                                  ownerName: ownerName,
+                                  fallbackName: fallbackName,
+                                  unreadAlerts: unreadAlerts,
+                                  onOpenAlerts: () =>
+                                      onOpen(DashboardDestination.alerts),
+                                  compact: dense || viewport.maxHeight < 700,
+                                  tabletPortrait: tabletPortrait,
+                                  short: short,
+                                ),
+                                if (tabletRoom > 0) ...[
+                                  // Put each section in the height-constrained column
+                                  // so its extra space is shared across all three gaps.
+                                  for (final section in sections) ...[
+                                    SizedBox(height: gap),
+                                    Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: inset,
+                                      ),
+                                      child: section,
+                                    ),
+                                  ],
+                                ] else ...[
+                                  SizedBox(height: gap),
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: inset,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      spacing: gap,
+                                      children: sections,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -421,263 +313,633 @@ _sectionHeader('Recent Activity'),
           ),
         ),
       ),
-
-      // FYP1 BOTTOM NAVIGATION
-      bottomNavigationBar: NavigationBar(
-        height: 72,
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFDFF3E5),
-        selectedIndex: selectedIndex,
-        onDestinationSelected: (index) {
-          if (index == 1) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const PetsScreen()),
-            );
-            return;
-          }
-
-          if (index == 2) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const RemindersScreen()),
-            );
-            return;
-          }
-
-          if (index == 3) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const AlertsScreen()),
-            );
-            return;
-          }
-          if (index == 4) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const UserProfileScreen(),
+      bottomNavigationBar: desktop
+          ? null
+          : AnnotatedRegion<SystemUiOverlayStyle>(
+              value: PawLinkStyle.navigationOverlay,
+              child: NavigationBar(
+                height: largeText ? 68 : 64,
+                // The destinations retain their tooltips and semantics when the
+                // labels no longer fit alongside each other.
+                labelBehavior: largeText
+                    ? NavigationDestinationLabelBehavior.onlyShowSelected
+                    : NavigationDestinationLabelBehavior.alwaysShow,
+                onDestinationSelected: (index) {
+                  if (index > 0) onOpen(_navigation[index - 1]);
+                },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home),
+                    label: 'Home',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.pets_outlined),
+                    label: 'Pets',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.calendar_month_outlined),
+                    label: 'Reminders',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.notifications_none_rounded),
+                    label: 'Alerts',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.person_outline),
+                    label: 'Profile',
+                  ),
+                ],
               ),
-            );
-            return;
-          }
-          if (index == 0) {
-            setState(() {
-              selectedIndex = 0;
-            });
+            ),
+    );
+  }
+
+  Widget _desktopNavigation() {
+    return Container(
+      key: const Key('desktop-navigation'),
+      width: 220,
+      color: PawLinkStyle.midnight,
+      child: NavigationRail(
+        backgroundColor: PawLinkStyle.midnight,
+        extended: true,
+        minExtendedWidth: 220,
+        selectedIndex: 0,
+        useIndicator: true,
+        indicatorColor: const Color(0xFFF2D36E),
+        selectedIconTheme: const IconThemeData(color: PawLinkStyle.midnight),
+        unselectedIconTheme: const IconThemeData(color: Colors.white70),
+        selectedLabelTextStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+        ),
+        unselectedLabelTextStyle: const TextStyle(color: Colors.white70),
+        leading: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 24),
+          child: Text(
+            'PawLink',
+            style: TextStyle(
+              color: Color(0xFFF2D36E),
+              fontSize: 26,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        onDestinationSelected: (index) {
+          if (index > 0) {
+            onOpen(_navigation[index - 1]);
           }
         },
         destinations: const [
-          NavigationDestination(
+          NavigationRailDestination(
             icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home, color: pawGreen),
-            label: 'Home',
+            selectedIcon: Icon(Icons.home),
+            label: Text('Home'),
           ),
-          NavigationDestination(
+          NavigationRailDestination(
             icon: Icon(Icons.pets_outlined),
-            selectedIcon: Icon(Icons.pets, color: pawGreen),
-            label: 'Pets',
+            label: Text('Pets'),
           ),
-          NavigationDestination(
+          NavigationRailDestination(
             icon: Icon(Icons.calendar_month_outlined),
-            selectedIcon: Icon(Icons.calendar_month, color: pawGreen),
-            label: 'Reminders',
+            label: Text('Reminders'),
           ),
-          NavigationDestination(
+          NavigationRailDestination(
             icon: Icon(Icons.notifications_none_rounded),
-            selectedIcon: Icon(Icons.notifications, color: pawGreen),
-            label: 'Alerts',
+            label: Text('Alerts'),
           ),
-          NavigationDestination(
+          NavigationRailDestination(
             icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person, color: pawGreen),
-            label: 'Profile',
+            label: Text('Profile'),
           ),
         ],
       ),
     );
   }
 
-  Widget _petAvatar(String name, IconData icon) {
-    return Column(
+  Widget _petSummary(
+    bool dense,
+    double room,
+    double tabletRoom,
+    bool short,
+  ) => _surface(
+    color: PawLinkStyle.mist,
+    padding: EdgeInsets.fromLTRB(
+      12 + 7 * tabletRoom,
+      6 * tabletRoom,
+      8 + 10 * tabletRoom,
+      (dense ? 8 : 12) + 10 * tabletRoom,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 43,
-          height: 43,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFD4E9DB)),
-          ),
-          child: Icon(icon, color: pawGreen, size: 22),
+        _sectionHeading(
+          'Your Pets',
+          'View all pets',
+          DashboardDestination.pets,
+          compact: short,
         ),
-        const SizedBox(height: 4),
-        Text(
-          name,
-          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w500),
+        StreamBuilder<List<DashboardPet>>(
+          stream: pets,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return const Text('Unable to load pets.');
+            if (!snapshot.hasData && pets != null) {
+              return const LinearProgressIndicator(
+                semanticsLabel: 'Loading pets',
+              );
+            }
+            final records = snapshot.data ?? const [];
+            if (records.isEmpty) return const Text('No registered pets yet.');
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${records.length} Registered ${records.length == 1 ? 'Pet' : 'Pets'}',
+                  style: const TextStyle(
+                    color: PawLinkStyle.midnight,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                SizedBox(height: dense ? 4 : 8),
+                _petCarousel(records, dense, room, tabletRoom),
+              ],
+            );
+          },
         ),
       ],
-    );
-  }
+    ),
+  );
 
-  Widget _sectionHeader(String title, {String? action}) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+  Widget _petCarousel(
+    List<DashboardPet> pets,
+    bool dense,
+    double room,
+    double tabletRoom,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final showSpecies = !dense && constraints.maxWidth >= 300;
+      final spacing = dense ? 6.0 : 8.0;
+      final width = switch (pets.length) {
+        _ when pets.length > 1 && scaler.scale(13) > 16.25 =>
+          constraints.maxWidth * .78,
+        1 => constraints.maxWidth,
+        2 => (constraints.maxWidth - spacing) / 2,
+        _ => (constraints.maxWidth - spacing * 2) / 2.24,
+      };
+      final imageSize = (dense ? 26.0 : 32.0) + 12 * room + 16 * tabletRoom;
+      final textHeight =
+          scaler.scale(13) * 2.4 + (showSpecies ? scaler.scale(11) * 1.3 : 0);
+      final height = math.max(
+        48.0,
+        math.max(imageSize, textHeight) + 12 + 8 * room + 12 * tabletRoom,
+      );
+
+      return SizedBox(
+        height: height,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {
+              ...ScrollConfiguration.of(context).dragDevices,
+              PointerDeviceKind.mouse,
+            },
           ),
-        ),
-        if (action != null)
-          TextButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const RemindersScreen(),
-                ),
+          child: ListView.separated(
+            key: const PageStorageKey('dashboard-pet-carousel'),
+            scrollDirection: Axis.horizontal,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+            itemCount: pets.length,
+            separatorBuilder: (_, _) => SizedBox(width: spacing),
+            itemBuilder: (context, index) {
+              final pet = pets[index];
+              return SizedBox(
+                key: ValueKey('dashboard-pet-${pet.id}'),
+                width: width,
+                child: _petPreview(pet, imageSize, showSpecies),
               );
             },
-            child: Text(
-              action,
-              style: const TextStyle(color: pawGreen, fontSize: 12),
-            ),
           ),
-      ],
-    );
-  }
-
-  Widget _reminderCard({
-    required IconData icon,
-    required String title,
-    required String pet,
-    required String date,
-    required String status,
-  }) {
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const RemindersScreen()),
-        );
-      },
-      borderRadius: BorderRadius.circular(15),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: Colors.grey.shade200),
         ),
+      );
+    },
+  );
+
+  Widget _petPreview(DashboardPet pet, double imageSize, bool showSpecies) {
+    return _surface(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      onTap: () => onOpenPet(pet.id),
+      child: Semantics(
+        button: true,
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 23,
-              backgroundColor: lightGreen,
-              child: Icon(icon, color: pawGreen, size: 22),
+            PetPortrait(
+              photoUrl: pet.photoUrl,
+              size: imageSize,
+              background: PawLinkStyle.blue,
+              iconSize: 19,
             ),
-
-            const SizedBox(width: 13),
-
+            const SizedBox(width: 6),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    title,
+                    pet.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.bold,
+                      height: 1.15,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    pet,
-                    style: const TextStyle(color: Colors.black54, fontSize: 11),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.calendar_today_outlined,
-                        size: 11,
-                        color: Colors.grey,
+                  if (showSpecies && pet.species.isNotEmpty)
+                    Text(
+                      pet.species,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PawLinkStyle.appDetail.copyWith(
+                        fontSize: 11,
+                        height: 1.15,
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        date,
-                        style: const TextStyle(
-                          color: Colors.grey,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
                 ],
               ),
-            ),
-
-            Text(
-              status,
-              style: const TextStyle(
-                color: Colors.deepOrange,
-                fontSize: 10,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-
-            const SizedBox(width: 3),
-
-            const Icon(Icons.chevron_right, color: Colors.grey, size: 19),
-          ],
-        ), // Row
-      ), // Container
-    ); // InkWell
-  }
-
-  Widget _quickAction({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required Color color,
-    required Color background,
-    VoidCallback? onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(15),
-      child: Container(
-        height: 125,
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 13),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: color.withValues(alpha: 0.12)),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircleAvatar(
-              radius: 19,
-              backgroundColor: color,
-              child: Icon(icon, color: Colors.white, size: 20),
-            ),
-            const SizedBox(height: 9),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.grey, fontSize: 9),
             ),
           ],
         ),
       ),
     );
   }
+
+  Widget _reminderSummary(
+    bool dense,
+    int limit,
+    double tabletRoom,
+    bool short,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _sectionHeading(
+        'Upcoming Reminders',
+        'View all reminders',
+        DashboardDestination.reminders,
+        compact: short,
+      ),
+      StreamBuilder<List<Map<String, dynamic>>>(
+        stream: reminders,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Text(
+              'Unable to load reminders.',
+              style: TextStyle(color: PawLinkStyle.warning),
+            );
+          }
+          if (!snapshot.hasData && reminders != null) {
+            return const LinearProgressIndicator(
+              semanticsLabel: 'Loading reminders',
+            );
+          }
+          final upcoming = [
+            for (final reminder
+                in snapshot.data ?? const <Map<String, dynamic>>[])
+              if ((reminder['status'] ?? 'upcoming') == 'upcoming')
+                if (reminderEventTimestamp(reminder)?.toDate()
+                    case final DateTime date)
+                  (reminder: reminder, date: date),
+          ]..sort((a, b) => a.date.compareTo(b.date));
+          if (upcoming.isEmpty) {
+            return _surface(
+              color: PawLinkStyle.mist,
+              padding: const EdgeInsets.all(10),
+              child: const Text(
+                'No upcoming reminders.',
+                style: PawLinkStyle.appDetail,
+              ),
+            );
+          }
+
+          final visible = upcoming.take(limit);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, item) in visible.indexed) ...[
+                if (index > 0) SizedBox(height: 6 + 6 * tabletRoom),
+                _reminderCard(
+                  context,
+                  item.reminder,
+                  item.date,
+                  dense,
+                  tabletRoom,
+                  short,
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    ],
+  );
+
+  Widget _sectionHeading(
+    String title,
+    String tooltip,
+    DashboardDestination route, {
+    bool compact = false,
+  }) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: PawLinkStyle.title.copyWith(fontSize: compact ? 11 : 16),
+        ),
+      ),
+      TextButton(
+        key: ValueKey(tooltip),
+        style: compact
+            ? TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                minimumSize: const Size(48, 30),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(fontSize: 10),
+              )
+            : null,
+        onPressed: () => onOpen(route),
+        child: Semantics(
+          label: tooltip,
+          excludeSemantics: true,
+          child: const Text('View all'),
+        ),
+      ),
+    ],
+  );
+
+  Widget _reminderCard(
+    BuildContext context,
+    Map<String, dynamic> data,
+    DateTime date,
+    bool dense,
+    double tabletRoom,
+    bool short,
+  ) {
+    final locale = MaterialLocalizations.of(context);
+    final dateLabel = locale.formatMediumDate(date);
+    final timeLabel = locale.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    final now = DateTime.now();
+    final days = reminderCalendarDaysUntil(date, now);
+    final due = date.isBefore(now)
+        ? 'Overdue'
+        : switch (days) {
+            0 => 'Today',
+            1 => 'Tomorrow',
+            _ => '$days days left',
+          };
+    final icon = switch (data['type']) {
+      'Vaccination' => Icons.vaccines_outlined,
+      'Vet Appointment' => Icons.medical_services_outlined,
+      'Medication' => Icons.medication_outlined,
+      'Grooming' => Icons.content_cut_outlined,
+      _ => Icons.notifications_active_outlined,
+    };
+
+    return _surface(
+      padding: EdgeInsets.symmetric(
+        horizontal: 9 + 8 * tabletRoom,
+        vertical: (dense ? 4 : 7) + 12 * tabletRoom,
+      ),
+      onTap: () => onOpen(DashboardDestination.reminders),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                CircleAvatar(
+                  radius: (dense ? 15 : 20) + 6 * tabletRoom,
+                  backgroundColor: PawLinkStyle.mist,
+                  child: Icon(
+                    icon,
+                    size: (dense ? 16 : 20) + 5 * tabletRoom,
+                    color: PawLinkStyle.midnight,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (data['title'] ?? 'Untitled Reminder').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14 + 2 * tabletRoom,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        (data['petName'] ?? 'Unknown Pet').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PawLinkStyle.appDetail.copyWith(
+                          fontSize: 12,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * .34,
+                  ),
+                  child: Text(
+                    due,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: PawLinkStyle.warning,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right,
+                  size: 17,
+                  color: PawLinkStyle.secondaryText,
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(
+              left: (dense ? 38 : 48) + 12 * tabletRoom,
+              top: 2,
+            ),
+            child: Text(
+              '$dateLabel at $timeLabel',
+              maxLines: short ? 1 : null,
+              overflow: short ? TextOverflow.ellipsis : null,
+              style: PawLinkStyle.appDetail.copyWith(
+                fontSize: short ? 10 : 11,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions(
+    bool dense,
+    bool largeText,
+    double room,
+    bool portrait,
+    double tabletRoom,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      final spacing = (dense ? 6.0 : 8.0) + 7 * room;
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final minWidth = (dense ? 138 : 150) * scale;
+      final columns = math.min(
+        portrait ? 2 : 4,
+        math.max(
+          1,
+          ((constraints.maxWidth + spacing) / (minWidth + spacing)).floor(),
+        ),
+      );
+      // Keep the four shortcuts balanced when only three columns would fit.
+      final perRow = columns == 3 ? 2 : columns;
+      final width = (constraints.maxWidth - spacing * (perRow - 1)) / perRow;
+      return Wrap(
+        spacing: spacing,
+        runSpacing: spacing,
+        children: [
+          for (final action in _quickActions)
+            SizedBox(
+              width: width,
+              child: _surface(
+                color: action.color,
+                borderColor:
+                    action.destination == DashboardDestination.lostPetMode
+                    ? PawLinkStyle.warning.withValues(alpha: .42)
+                    : PawLinkStyle.outline,
+                padding: EdgeInsets.symmetric(
+                  horizontal: (dense ? 7 : 9) + 3 * room + 9 * tabletRoom,
+                  vertical: (dense ? 5 : 8) + 6 * room,
+                ),
+                minHeight: (dense ? 48 : 56) + 24 * room + 44 * tabletRoom,
+                onTap: () => onOpen(action.destination),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: (dense ? 13 : 16) + 4 * room + 6 * tabletRoom,
+                      backgroundColor:
+                          action.destination == DashboardDestination.addPet
+                          ? PawLinkStyle.butter
+                          : PawLinkStyle.midnight,
+                      child: Icon(
+                        action.icon,
+                        size: (dense ? 15 : 18) + 4 * room + 5 * tabletRoom,
+                        color: action.destination == DashboardDestination.addPet
+                            ? PawLinkStyle.midnight
+                            : PawLinkStyle.ivory,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            action.title,
+                            style: TextStyle(
+                              fontSize: (dense ? 11 : 13) + 2 * tabletRoom,
+                              height: 1.2,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (!dense && !largeText)
+                            Text(
+                              action.subtitle,
+                              style: PawLinkStyle.appDetail.copyWith(
+                                fontSize: 12,
+                                height: 1.2,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  static const _quickActions = [
+    (
+      destination: DashboardDestination.addPet,
+      title: 'Add Pet',
+      subtitle: 'Register a pet',
+      icon: Icons.add,
+      color: PawLinkStyle.card,
+    ),
+    (
+      destination: DashboardDestination.qrCode,
+      title: 'QR Code',
+      subtitle: 'View pet QR',
+      icon: Icons.qr_code_rounded,
+      color: PawLinkStyle.mist,
+    ),
+    (
+      destination: DashboardDestination.lostPetMode,
+      title: 'Lost Pet Mode',
+      subtitle: 'Manage lost status',
+      icon: Icons.notifications_active_outlined,
+      color: PawLinkStyle.coral,
+    ),
+    (
+      destination: DashboardDestination.foundPetReports,
+      title: 'Found Pet Reports',
+      subtitle: 'Finder reports',
+      icon: Icons.mark_email_unread_outlined,
+      color: PawLinkStyle.mist,
+    ),
+  ];
+
+  Widget _surface({
+    required Widget child,
+    required EdgeInsets padding,
+    Color color = Colors.white,
+    Color borderColor = PawLinkStyle.outline,
+    double minHeight = 48,
+    VoidCallback? onTap,
+  }) => Material(
+    color: color,
+    shape: RoundedRectangleBorder(
+      borderRadius: PawLinkStyle.cardRadius,
+      side: BorderSide(color: borderColor),
+    ),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: PawLinkStyle.cardRadius,
+      child: Container(
+        constraints: BoxConstraints(minHeight: onTap == null ? 0 : minHeight),
+        alignment: Alignment.centerLeft,
+        padding: padding,
+        child: child,
+      ),
+    ),
+  );
 }

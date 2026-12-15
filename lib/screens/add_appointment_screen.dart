@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -20,8 +21,8 @@ class AddAppointmentScreen extends StatefulWidget {
 }
 
 class _AddAppointmentScreenState extends State<AddAppointmentScreen> {
-  static const green = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const green = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.apricot;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -161,7 +162,7 @@ Future<void> loadAppointment() async {
         style: const TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF333333),
+          color: PawLinkStyle.primaryText,
         ),
       ),
     );
@@ -187,19 +188,19 @@ Future<void> loadAppointment() async {
             fillColor: Colors.white,
             contentPadding: const EdgeInsets.all(15),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: PawLinkStyle.cardRadius,
               borderSide: BorderSide(
                 color: Colors.grey.shade300,
               ),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: PawLinkStyle.cardRadius,
               borderSide: BorderSide(
                 color: Colors.grey.shade300,
               ),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: PawLinkStyle.cardRadius,
               borderSide: const BorderSide(
                 color: green,
                 width: 1.5,
@@ -231,7 +232,7 @@ Future<void> loadAppointment() async {
         buildSectionLabel(label),
         InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: PawLinkStyle.cardRadius,
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(
@@ -240,7 +241,7 @@ Future<void> loadAppointment() async {
             ),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: PawLinkStyle.cardRadius,
               border: Border.all(
                 color: Colors.grey.shade300,
               ),
@@ -256,13 +257,13 @@ Future<void> loadAppointment() async {
                       fontSize: 13,
                       color: value.startsWith('Select')
                           ? Colors.grey
-                          : const Color(0xFF333333),
+                          : PawLinkStyle.primaryText,
                     ),
                   ),
                 ),
                 const Icon(
                   Icons.keyboard_arrow_down,
-                  color: Colors.grey,
+                  color: PawLinkStyle.secondaryText,
                 ),
               ],
             ),
@@ -398,6 +399,7 @@ if (isEditing) {
   });
 
   for (final reminder in linked) {
+    if (reminder.data().containsKey('eventDateTime')) continue;
     batch.update(reminder.reference, {
       'title': 'Vet Appointment - $appointmentType',
       'reminderDateTime': Timestamp.fromDate(selectedDateTime),
@@ -481,9 +483,9 @@ await batch.commit();
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.apricot,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
@@ -496,7 +498,7 @@ await batch.commit();
        title: Text(
   isEditing ? 'Edit Appointment' : 'Add Appointment',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -504,7 +506,7 @@ await batch.commit();
       ),
       body: isLoading
     ? const Center(child: CircularProgressIndicator(color: green))
-    : SingleChildScrollView(
+    : PawLinkScrollBody(
         padding: const EdgeInsets.all(20),
         child: Form(
           key: _formKey,
@@ -516,7 +518,7 @@ await batch.commit();
                 padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(
                   color: lightGreen,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: PawLinkStyle.cardRadius,
                 ),
                 child: const Row(
                   children: [
@@ -551,7 +553,7 @@ await batch.commit();
                   fillColor: Colors.white,
                   contentPadding: const EdgeInsets.all(15),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                 ),
                 items: appointmentTypes.map((type) {
@@ -630,7 +632,7 @@ await batch.commit();
                     backgroundColor: green,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                 ),

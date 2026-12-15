@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,15 +8,17 @@ import 'add_appointment_screen.dart';
 class AppointmentDetailsScreen extends StatelessWidget {
   final String petId;
   final String appointmentId;
+  final bool schedulingOnly;
 
   const AppointmentDetailsScreen({
     super.key,
     required this.petId,
     required this.appointmentId,
+    this.schedulingOnly = false,
   });
 
-  static const green = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const green = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.apricot;
 
   String formatDateTime(DateTime date) {
     const months = [
@@ -51,7 +54,7 @@ class AppointmentDetailsScreen extends StatelessWidget {
                 Text(
                   label,
                   style: TextStyle(
-                    color: Colors.grey.shade600,
+                    color: PawLinkStyle.secondaryText,
                     fontSize: 11,
                   ),
                 ),
@@ -59,7 +62,7 @@ class AppointmentDetailsScreen extends StatelessWidget {
                 Text(
                   value,
                   style: const TextStyle(
-                    color: Color(0xFF222222),
+                    color: PawLinkStyle.primaryText,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -403,9 +406,9 @@ Future<void> deleteAppointment(BuildContext context) async {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.apricot,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
@@ -418,7 +421,7 @@ Future<void> deleteAppointment(BuildContext context) async {
         title: const Text(
           'Appointment Details',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -458,7 +461,7 @@ Future<void> deleteAppointment(BuildContext context) async {
           final notes = (data['notes'] ?? '').toString();
           final status = (data['status'] ?? 'Scheduled').toString();
 
-          final dateValue = data['appointmentDate'];
+          final dateValue = data['actualVisitDate'] ?? data['appointmentDate'];
           final appointmentDate = dateValue is Timestamp
               ? dateValue.toDate()
               : null;
@@ -478,7 +481,7 @@ Future<void> deleteAppointment(BuildContext context) async {
                       ? Colors.red
                       : Colors.orange;
 
-          return SingleChildScrollView(
+          return PawLinkScrollBody(
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -488,7 +491,7 @@ Future<void> deleteAppointment(BuildContext context) async {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: lightGreen,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                   child: Column(
                     children: [
@@ -513,7 +516,7 @@ Future<void> deleteAppointment(BuildContext context) async {
                         ),
                         decoration: BoxDecoration(
                           color: statusColor.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: PawLinkStyle.cardRadius,
                         ),
                         child: Text(
                           displayStatus,
@@ -535,9 +538,9 @@ Future<void> deleteAppointment(BuildContext context) async {
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: PawLinkStyle.cardRadius,
                     border: Border.all(
-                      color: Colors.grey.shade200,
+                      color: PawLinkStyle.outline,
                     ),
                   ),
                   child: Column(
@@ -590,7 +593,7 @@ SizedBox(
       foregroundColor: green,
       side: const BorderSide(color: green),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: PawLinkStyle.cardRadius,
       ),
     ),
   ),
@@ -598,6 +601,7 @@ SizedBox(
 
 const SizedBox(height: 12),
 
+  if (!schedulingOnly)
   SizedBox(
     width: double.infinity,
     height: 50,
@@ -609,7 +613,7 @@ const SizedBox(height: 12),
         backgroundColor: green,
         foregroundColor: Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: PawLinkStyle.cardRadius,
         ),
       ),
     ),
@@ -628,7 +632,7 @@ const SizedBox(height: 12),
         foregroundColor: Colors.red.shade700,
         side: BorderSide(color: Colors.red.shade300),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: PawLinkStyle.cardRadius,
         ),
       ),
     ),
@@ -649,7 +653,7 @@ SizedBox(
       foregroundColor: Colors.red.shade700,
       side: BorderSide(color: Colors.red.shade300),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: PawLinkStyle.cardRadius,
       ),
     ),
   ),

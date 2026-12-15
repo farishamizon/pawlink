@@ -61,6 +61,11 @@ app.*.map.json
 
 # Firebase local credentials
 .firebase/
+.secret.local
+.runtimeconfig.json
+/firebase.json.backup
+/devtools_options.yaml
+**/firebase-export-metadata.json
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
@@ -73,3 +78,15 @@ android/local.properties
 
 # Old Firebase configuration backup
 android/app/google-services-old.json
+
+# Android generated build output
+/android/build/
+
+# Private material excluded from the portfolio
+/docs/thesis/
+/assets/branding/dashboard_reference.png
+/tatus -sb
+/flutter_01.png
+/test/security/ADMIN.md
+/test/security/REMINDER-PRODUCTION-SMOKE.md
+/test/security/staging-media-ledger.test.mjs

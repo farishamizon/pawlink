@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 
@@ -10,8 +11,8 @@ class ActivityHistoryScreen extends StatefulWidget {
 }
 
 class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0F9F3);
+  static const Color green = PawLinkStyle.midnight;
+  static const Color lightGreen = PawLinkStyle.blue;
 
   String selectedFilter = 'All';
 
@@ -101,7 +102,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
       backgroundColor: Colors.white,
       showCheckmark: false,
       labelStyle: TextStyle(
-        color: selected ? Colors.white : Colors.black54,
+        color: selected ? Colors.white : PawLinkStyle.secondaryText,
         fontWeight: FontWeight.w600,
       ),
       side: BorderSide(
@@ -118,8 +119,8 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
+        borderRadius: PawLinkStyle.cardRadius,
+        border: Border.all(color: PawLinkStyle.outline),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,7 +151,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                   activity['description'] as String,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: Colors.black54,
+                    color: PawLinkStyle.secondaryText,
                     height: 1.5,
                   ),
                 ),
@@ -164,7 +165,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: lightGreen,
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                       child: Text(
                         activity['pet'] as String,
@@ -179,14 +180,14 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                     const Icon(
                       Icons.access_time,
                       size: 13,
-                      color: Colors.grey,
+                      color: PawLinkStyle.secondaryText,
                     ),
                     const SizedBox(width: 5),
                     Text(
                       activity['time'] as String,
                       style: const TextStyle(
                         fontSize: 11,
-                        color: Colors.grey,
+                        color: PawLinkStyle.secondaryText,
                       ),
                     ),
                   ],
@@ -243,9 +244,9 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
         .toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.blue,
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(
@@ -284,7 +285,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                   const Text(
                     'Keep track of important updates and actions.',
                     style: TextStyle(
-                      color: Colors.black54,
+                      color: PawLinkStyle.secondaryText,
                       fontSize: 13,
                     ),
                   ),
@@ -311,7 +312,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                   ? const Center(
                       child: Text(
                         'No activities found.',
-                        style: TextStyle(color: Colors.grey),
+                        style: TextStyle(color: PawLinkStyle.secondaryText),
                       ),
                     )
                   : ListView(

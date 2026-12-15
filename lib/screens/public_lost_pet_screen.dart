@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,9 +17,9 @@ class PublicLostPetScreen extends StatelessWidget {
     required this.breed,
   });
 
-  static const Color green = Color(0xFF0F9D58);
+  static const Color green = PawLinkStyle.midnight;
   static const Color red = Color(0xFFE94B5B);
-  static const Color lightRed = Color(0xFFFFF1F2);
+  static const Color lightRed = PawLinkStyle.coral;
 
   // Dummy contact for UI preview only.
   static const String demoContact = '+60 12-000 0000';
@@ -33,7 +34,7 @@ class PublicLostPetScreen extends StatelessWidget {
               label,
               style: const TextStyle(
                 fontSize: 13,
-                color: Colors.black54,
+                color: PawLinkStyle.secondaryText,
               ),
             ),
           ),
@@ -67,9 +68,9 @@ class PublicLostPetScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.coral,
         centerTitle: true,
         title: const Text(
           'Pet Information',
@@ -80,7 +81,7 @@ class PublicLostPetScreen extends StatelessWidget {
         ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: PawLinkScrollBody(
           padding: const EdgeInsets.all(20),
           child: Column(
             children: [
@@ -90,7 +91,7 @@ class PublicLostPetScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
                   color: lightRed,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: PawLinkStyle.cardRadius,
                   border: Border.all(
                     color: red.withValues(alpha: 0.25),
                   ),
@@ -130,7 +131,7 @@ class PublicLostPetScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                         height: 1.5,
                       ),
                     ),
@@ -146,16 +147,16 @@ class PublicLostPetScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: PawLinkStyle.cardRadius,
                   border: Border.all(
-                    color: Colors.grey.shade200,
+                    color: PawLinkStyle.outline,
                   ),
                 ),
                 child: Column(
                   children: [
                     const CircleAvatar(
                       radius: 38,
-                      backgroundColor: Color(0xFFF0F9F3),
+                      backgroundColor: PawLinkStyle.coral,
                       child: Icon(
                         Icons.pets,
                         color: green,
@@ -174,7 +175,7 @@ class PublicLostPetScreen extends StatelessWidget {
                     Text(
                       breed,
                       style: const TextStyle(
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                         fontSize: 14,
                       ),
                     ),
@@ -198,8 +199,8 @@ class PublicLostPetScreen extends StatelessWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF0F9F3),
-                  borderRadius: BorderRadius.circular(18),
+                  color: PawLinkStyle.coral,
+                  borderRadius: PawLinkStyle.cardRadius,
                   border: Border.all(
                     color: green.withValues(alpha: 0.2),
                   ),
@@ -227,7 +228,7 @@ class PublicLostPetScreen extends StatelessWidget {
                     const Text(
                       'DEMO CONTACT ONLY',
                       style: TextStyle(
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                         fontSize: 11,
                         letterSpacing: 1,
                       ),
@@ -263,7 +264,7 @@ class PublicLostPetScreen extends StatelessWidget {
                             vertical: 15,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(13),
+                            borderRadius: PawLinkStyle.cardRadius,
                           ),
                         ),
                       ),
@@ -280,9 +281,9 @@ class PublicLostPetScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: PawLinkStyle.cardRadius,
                   border: Border.all(
-                    color: Colors.grey.shade200,
+                    color: PawLinkStyle.outline,
                   ),
                 ),
                 child: const Row(
@@ -298,7 +299,7 @@ class PublicLostPetScreen extends StatelessWidget {
                         'Only the emergency contact approved by the owner should be disclosed while Lost Pet Mode is active. Other private information remains protected.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.black54,
+                          color: PawLinkStyle.secondaryText,
                           height: 1.5,
                         ),
                       ),
@@ -313,7 +314,7 @@ class PublicLostPetScreen extends StatelessWidget {
                 'Powered by PawLink',
                 style: TextStyle(
                   fontSize: 12,
-                  color: Colors.grey,
+                  color: PawLinkStyle.secondaryText,
                 ),
               ),
 

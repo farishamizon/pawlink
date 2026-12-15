@@ -1,8 +1,15 @@
+import '../theme/pawlink_brand.dart';
+import '../theme/pawlink_style.dart';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../services/google_auth_service.dart';
 import 'dashboard_screen.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../services/notification_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -12,7 +19,7 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  static const Color pawGreen = Color(0xFF119447);
+  static const Color pawGreen = PawLinkStyle.midnight;
 
   final fullNameController = TextEditingController();
   final emailController = TextEditingController();
@@ -26,26 +33,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool isRegistering = false;
   bool showPasswordRequirements = false;
 
-bool get hasMinLength => passwordController.text.length >= 8;
+  bool get hasMinLength => passwordController.text.length >= 8;
 
-bool get hasUppercase =>
-    RegExp(r'[A-Z]').hasMatch(passwordController.text);
+  bool get hasUppercase => RegExp(r'[A-Z]').hasMatch(passwordController.text);
 
-bool get hasLowercase =>
-    RegExp(r'[a-z]').hasMatch(passwordController.text);
+  bool get hasLowercase => RegExp(r'[a-z]').hasMatch(passwordController.text);
 
-bool get hasNumber =>
-    RegExp(r'[0-9]').hasMatch(passwordController.text);
+  bool get hasNumber => RegExp(r'[0-9]').hasMatch(passwordController.text);
 
-bool get hasSpecialCharacter =>
-    RegExp(r'[^A-Za-z0-9]').hasMatch(passwordController.text);
+  bool get hasSpecialCharacter =>
+      RegExp(r'[^A-Za-z0-9]').hasMatch(passwordController.text);
 
-bool get isPasswordValid =>
-    hasMinLength &&
-    hasUppercase &&
-    hasLowercase &&
-    hasNumber &&
-    hasSpecialCharacter;
+  bool get isPasswordValid =>
+      hasMinLength &&
+      hasUppercase &&
+      hasLowercase &&
+      hasNumber &&
+      hasSpecialCharacter;
 
   @override
   void dispose() {
@@ -57,144 +61,138 @@ bool get isPasswordValid =>
     super.dispose();
   }
 
-Future<void> registerUser() async {
-  final name = fullNameController.text.trim();
-  final email = emailController.text.trim();
-  final phone = phoneController.text.trim();
-  final password = passwordController.text;
-  final confirmPassword = confirmPasswordController.text;
+  Future<void> registerUser() async {
+    final name = fullNameController.text.trim();
+    final email = emailController.text.trim();
+    final phone = phoneController.text.trim();
+    final password = passwordController.text;
+    final confirmPassword = confirmPasswordController.text;
 
-  void showMessage(String message) {
-    if (!mounted) return;
+    void showMessage(String message) {
+      if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
-  }
-
-  if (name.isEmpty ||
-      email.isEmpty ||
-      phone.isEmpty ||
-      password.isEmpty ||
-      confirmPassword.isEmpty) {
-    showMessage('Please fill in all fields.');
-    return;
-  }
-
-  if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-    showMessage('Please enter a valid email address.');
-    return;
-  }
-
-  if (!isPasswordValid) {
-  showMessage('Please meet all password requirements.');
-  return;
-}
-
-  if (password != confirmPassword) {
-    showMessage('Passwords do not match.');
-    return;
-  }
-
-  if (!agreeTerms) {
-    showMessage('Please agree to the Terms & Conditions and Privacy Policy.');
-    return;
-  }
-
-  setState(() => isRegistering = true);
-
-  bool accountCreated = false;
-
-  try {
-    final credential =
-        await FirebaseAuth.instance.createUserWithEmailAndPassword(
-      email: email,
-      password: password,
-    );
-
-    accountCreated = true;
-
-    final user = credential.user;
-
-    if (user == null) {
-      throw Exception('Unable to retrieve the registered account.');
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
 
-    await user.updateDisplayName(name);
+    if (name.isEmpty ||
+        email.isEmpty ||
+        phone.isEmpty ||
+        password.isEmpty ||
+        confirmPassword.isEmpty) {
+      showMessage('Please fill in all fields.');
+      return;
+    }
 
-await FirebaseFirestore.instance
-    .collection('users')
-    .doc(user.uid)
-    .set({
-  'fullName': name,
-  'phoneNumber': phone,
-  'allowPhoneDisclosure': false,
-  'allowEmailDisclosure': false,
-  'createdAt': FieldValue.serverTimestamp(),
-  'updatedAt': FieldValue.serverTimestamp(),
-});
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      showMessage('Please enter a valid email address.');
+      return;
+    }
 
-await user.sendEmailVerification();
-    if (!mounted) return;
+    if (!isPasswordValid) {
+      showMessage('Please meet all password requirements.');
+      return;
+    }
 
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Account Created!'),
-        content: const Text(
-          'Your PawLink account has been created. '
-          'A verification link has been sent to your email. '
-          'Please verify your email before logging in.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
+    if (password != confirmPassword) {
+      showMessage('Passwords do not match.');
+      return;
+    }
+
+    if (!agreeTerms) {
+      showMessage('Please agree to the Terms & Conditions and Privacy Policy.');
+      return;
+    }
+
+    setState(() => isRegistering = true);
+
+    bool accountCreated = false;
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(email: email, password: password);
+
+      accountCreated = true;
+
+      final user = credential.user;
+
+      if (user == null) {
+        throw Exception('Unable to retrieve the registered account.');
+      }
+
+      await user.updateDisplayName(name);
+
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'fullName': name,
+        'phoneNumber': phone,
+        'allowPhoneDisclosure': false,
+        'allowEmailDisclosure': false,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      await user.sendEmailVerification();
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Account Created!'),
+          content: const Text(
+            'Your PawLink account has been created. '
+            'A verification link has been sent to your email. '
+            'Please verify your email before logging in.',
           ),
-        ],
-      ),
-    );
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
 
-    await FirebaseAuth.instance.signOut();
+      await FirebaseAuth.instance.signOut();
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    Navigator.pop(context);
-  } on FirebaseAuthException catch (e) {
-    String message;
+      Navigator.pop(context);
+    } on FirebaseAuthException catch (e) {
+      String message;
 
-    switch (e.code) {
-      case 'email-already-in-use':
-        message = 'This email is already registered.';
-        break;
-      case 'invalid-email':
-        message = 'Invalid email address.';
-        break;
-      case 'weak-password':
-        message = 'Please choose a stronger password.';
-        break;
-      case 'network-request-failed':
-        message = 'Network error. Please check your internet connection.';
-        break;
-      default:
-        message = 'Registration error: ${e.message ?? e.code}';
-    }
+      switch (e.code) {
+        case 'email-already-in-use':
+          message = 'This email is already registered.';
+          break;
+        case 'invalid-email':
+          message = 'Invalid email address.';
+          break;
+        case 'weak-password':
+          message = 'Please choose a stronger password.';
+          break;
+        case 'network-request-failed':
+          message = 'Network error. Please check your internet connection.';
+          break;
+        default:
+          message = 'Registration error: ${e.message ?? e.code}';
+      }
 
-    showMessage(message);
-  } catch (e) {
-    showMessage(
-      accountCreated
-          ? 'Account created, but setup or verification email failed. '
-              'Please try signing in later or request another verification email.'
-          : 'Registration failed. Please try again.',
-    );
-  } finally {
-    if (mounted) {
-      setState(() => isRegistering = false);
+      showMessage(message);
+    } catch (e) {
+      showMessage(
+        accountCreated
+            ? 'Account created, but setup or verification email failed. '
+                  'Please try signing in later or request another verification email.'
+            : 'Registration failed. Please try again.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isRegistering = false);
+      }
     }
   }
-}
+
   InputDecoration pawInput({
     required String label,
     required String hint,
@@ -206,138 +204,122 @@ await user.sendEmailVerification();
       hintText: hint,
       prefixIcon: Icon(icon, color: pawGreen),
       suffixIcon: suffixIcon,
-      contentPadding: const EdgeInsets.symmetric(
-        vertical: 16,
-        horizontal: 16,
-      ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+      border: OutlineInputBorder(borderRadius: PawLinkStyle.cardRadius),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: pawGreen,
-          width: 2,
-        ),
+        borderRadius: PawLinkStyle.cardRadius,
+        borderSide: const BorderSide(color: pawGreen, width: 2),
       ),
     );
   }
 
-Widget passwordRule(String label, bool isValid) {
-  return Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      children: [
-        Icon(
-          isValid
-              ? Icons.check_circle
-              : Icons.radio_button_unchecked,
-          size: 16,
-          color: isValid ? pawGreen : Colors.grey,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: isValid ? pawGreen : Colors.black54,
+  Widget passwordRule(String label, bool isValid) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(
+            isValid ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 16,
+            color: isValid ? PawLinkStyle.success : PawLinkStyle.secondaryText,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: isValid
+                    ? PawLinkStyle.success
+                    : PawLinkStyle.secondaryText,
+              ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
-}
-
-Future<void> signUpWithGoogle() async {
-  if (isRegistering) return;
-
-  if (!agreeTerms) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Please agree to the Terms & Conditions and Privacy Policy.',
-        ),
+        ],
       ),
     );
-    return;
   }
 
-  setState(() => isRegistering = true);
+  Future<void> signUpWithGoogle() async {
+    if (isRegistering) return;
 
-  try {
-    final credential = await GoogleAuthService.signInWithGoogle();
-
-    if (credential.user == null) {
-      throw Exception('Google authentication failed.');
+    if (!agreeTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please agree to the Terms & Conditions and Privacy Policy.',
+          ),
+        ),
+      );
+      return;
     }
 
-    if (!mounted) return;
+    setState(() => isRegistering = true);
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const DashboardScreen(),
-      ),
-      (route) => false,
-    );
-  } catch (e) {
-    debugPrint('Google Sign-Up error: $e');
+    try {
+      final credential = await GoogleAuthService.signInWithGoogle();
 
-    if (!mounted) return;
+      if (credential.user == null) {
+        throw Exception('Google authentication failed.');
+      }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Google Sign-Up failed. Please try again.'),
-      ),
-    );
-  } finally {
-    if (mounted) {
-      setState(() => isRegistering = false);
+      await NotificationService.registerDevice();
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const DashboardScreen()),
+        (route) => false,
+      );
+    } catch (e) {
+      debugPrint('Google Sign-Up error: $e');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Google Sign-Up failed. Please try again.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isRegistering = false);
+      }
     }
   }
-}
-
-  
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: PawLinkStyle.ivory,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: PawLinkScrollBody(
+          maxWidth: 480,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Column(
             children: [
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
 
-              // Back button
-              Align(
-                alignment: Alignment.centerLeft,
-                child: IconButton(
-                  onPressed: () {
-                    Navigator.pop(context);
-                  },
-                  icon: const Icon(
-                    Icons.arrow_back_ios_new,
-                    color: pawGreen,
-                  ),
-                ),
-              ),
-
-              // Logo
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: pawGreen.withValues(alpha: 0.10),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.pets,
-                  color: pawGreen,
-                  size: 36,
+              SizedBox(
+                width: double.infinity,
+                height: 56,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    const PawLinkMark(size: 56, onTile: true),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        tooltip: 'Back',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new,
+                          color: pawGreen,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
@@ -356,24 +338,21 @@ Future<void> signUpWithGoogle() async {
 
               const Text(
                 'Create Your Account',
-                style: TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               ),
 
               const SizedBox(height: 5),
 
               const Text(
-                'Join PawLink and give your pet\nthe best care possible.',
+                pawLinkTagline,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.grey,
+                  color: PawLinkStyle.secondaryText,
                   height: 1.4,
                 ),
               ),
 
-              const SizedBox(height: 24),
+              const SizedBox(height: 12),
 
               // Full Name
               TextField(
@@ -386,7 +365,7 @@ Future<void> signUpWithGoogle() async {
                 ),
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
 
               // Email
               TextField(
@@ -400,7 +379,7 @@ Future<void> signUpWithGoogle() async {
                 ),
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
 
               // Phone
               TextField(
@@ -414,18 +393,18 @@ Future<void> signUpWithGoogle() async {
                 ),
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
 
               // Password
               TextField(
-  controller: passwordController,
-  obscureText: obscurePassword,
-  textInputAction: TextInputAction.next,
-  onChanged: (value) {
-    setState(() {
-      showPasswordRequirements = value.isNotEmpty;
-    });
-  },
+                controller: passwordController,
+                obscureText: obscurePassword,
+                textInputAction: TextInputAction.next,
+                onChanged: (value) {
+                  setState(() {
+                    showPasswordRequirements = value.isNotEmpty;
+                  });
+                },
                 decoration: pawInput(
                   label: 'Password',
                   hint: 'Create a password',
@@ -444,44 +423,42 @@ Future<void> signUpWithGoogle() async {
                   ),
                 ),
               ),
-if (showPasswordRequirements) ...[
-  const SizedBox(height: 10),
+              if (showPasswordRequirements) ...[
+                const SizedBox(height: 10),
 
-  Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: const Color(0xFFF3FAF5),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(
-        color: const Color(0xFFD6EBDD),
-      ),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Password must contain:',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: PawLinkStyle.mist,
+                    borderRadius: PawLinkStyle.cardRadius,
+                    border: Border.all(color: PawLinkStyle.outline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Password must contain:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
 
-        passwordRule('At least 8 characters', hasMinLength),
-        passwordRule('One uppercase letter (A-Z)', hasUppercase),
-        passwordRule('One lowercase letter (a-z)', hasLowercase),
-        passwordRule('One number (0-9)', hasNumber),
-        passwordRule(
-          'One special character (!@#\$...)',
-          hasSpecialCharacter,
-        ),
-      ],
-    ),
-  ),
-],
-              const SizedBox(height: 14),
+                      passwordRule('At least 8 characters', hasMinLength),
+                      passwordRule('One uppercase letter (A-Z)', hasUppercase),
+                      passwordRule('One lowercase letter (a-z)', hasLowercase),
+                      passwordRule('One number (0-9)', hasNumber),
+                      passwordRule(
+                        'One special character (!@#\$...)',
+                        hasSpecialCharacter,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
 
               // Confirm Password
               TextField(
@@ -494,8 +471,7 @@ if (showPasswordRequirements) ...[
                   suffixIcon: IconButton(
                     onPressed: () {
                       setState(() {
-                        obscureConfirmPassword =
-                            !obscureConfirmPassword;
+                        obscureConfirmPassword = !obscureConfirmPassword;
                       });
                     },
                     icon: Icon(
@@ -536,7 +512,7 @@ if (showPasswordRequirements) ...[
                         TextSpan(
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.black54,
+                            color: PawLinkStyle.secondaryText,
                           ),
                           children: [
                             TextSpan(text: 'I agree to the '),
@@ -563,12 +539,12 @@ if (showPasswordRequirements) ...[
                 ],
               ),
 
-              const SizedBox(height: 18),
+              const SizedBox(height: 10),
 
               // Create Account
               SizedBox(
                 width: double.infinity,
-                height: 52,
+                height: 48,
                 child: ElevatedButton(
                   onPressed: isRegistering ? null : registerUser,
                   style: ElevatedButton.styleFrom(
@@ -576,29 +552,29 @@ if (showPasswordRequirements) ...[
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                   child: isRegistering
-    ? const SizedBox(
-        width: 22,
-        height: 22,
-        child: CircularProgressIndicator(
-          color: Colors.white,
-          strokeWidth: 2,
-        ),
-      )
-    : const Text(
-        'Create Account',
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Text(
+                          'Create Account',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                 ),
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
 
               const Row(
                 children: [
@@ -607,14 +583,14 @@ if (showPasswordRequirements) ...[
                     padding: EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
                       'or',
-                      style: TextStyle(color: Colors.grey),
+                      style: TextStyle(color: PawLinkStyle.secondaryText),
                     ),
                   ),
                   Expanded(child: Divider()),
                 ],
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
 
               // Google UI
               SizedBox(
@@ -624,32 +600,27 @@ if (showPasswordRequirements) ...[
                   onPressed: isRegistering ? null : signUpWithGoogle,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.black87,
-                    side: BorderSide(
-                      color: Colors.grey.shade300,
-                    ),
+                    side: BorderSide(color: Colors.grey.shade300),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                   child: const Text(
                     'G   Sign up with Google',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w500,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.w500),
                   ),
                 ),
               ),
 
-              const SizedBox(height: 18),
+              const SizedBox(height: 10),
 
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text(
                     'Already have an account? ',
-                    style: TextStyle(
-                      color: Colors.grey,
-                    ),
+                    style: TextStyle(color: PawLinkStyle.secondaryText),
                   ),
                   GestureDetector(
                     onTap: () {
@@ -666,7 +637,7 @@ if (showPasswordRequirements) ...[
                 ],
               ),
 
-              const SizedBox(height: 30),
+              const SizedBox(height: 12),
             ],
           ),
         ),

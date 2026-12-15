@@ -1,9 +1,10 @@
+import '../theme/pawlink_style.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'login_screen.dart';
+import '../services/notification_service.dart';
 
 class UserProfileScreen extends StatefulWidget {
   const UserProfileScreen({super.key});
@@ -13,8 +14,8 @@ class UserProfileScreen extends StatefulWidget {
 }
 
 class _UserProfileScreenState extends State<UserProfileScreen> {
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0F9F3);
+  static const Color green = PawLinkStyle.midnight;
+  static const Color lightGreen = PawLinkStyle.mist;
 
   User? get currentUser => FirebaseAuth.instance.currentUser;
 
@@ -206,7 +207,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                     'Your contact details will only be eligible '
                     'for disclosure while Lost Pet Mode is active. '
                     'Anyone who sees disclosed details may save them.',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                    style: TextStyle(fontSize: 12, color: PawLinkStyle.secondaryText),
                   ),
                 ],
               ),
@@ -312,7 +313,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   Future<void> _logoutUser() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-
+      await NotificationService.unregisterDevice();
       await FirebaseAuth.instance.signOut();
       await prefs.setBool('remember_me', false);
 
@@ -364,7 +365,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: PawLinkStyle.cardRadius,
         border: Border.all(color: const Color(0xFFEAEAEA)),
       ),
       child: Column(children: children),
@@ -380,9 +381,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.mist,
         centerTitle: true,
         title: const Text(
           'My Profile',
@@ -408,7 +409,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           final email = user.email ?? 'No email available';
 
           return SafeArea(
-            child: SingleChildScrollView(
+            child: PawLinkScrollBody(
               padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,7 +419,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
                       color: lightGreen,
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                     child: Column(
                       children: [
@@ -434,17 +435,14 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                         const SizedBox(height: 13),
                         Text(
                           name,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: PawLinkStyle.appHeadline,
                         ),
                         const SizedBox(height: 6),
                         Text(
                           email,
                           style: const TextStyle(
                             fontSize: 13,
-                            color: Colors.black54,
+                            color: PawLinkStyle.secondaryText,
                           ),
                         ),
                         const SizedBox(height: 13),
@@ -510,7 +508,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   const Center(
                     child: Text(
                       'PawLink • Prototype Version',
-                      style: TextStyle(color: Colors.grey, fontSize: 11),
+                      style: TextStyle(color: PawLinkStyle.secondaryText, fontSize: 11),
                     ),
                   ),
                 ],

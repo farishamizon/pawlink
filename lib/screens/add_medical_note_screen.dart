@@ -1,17 +1,23 @@
+import '../theme/pawlink_style.dart';
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../services/diary_photo_store.dart';
+
 class AddMedicalNoteScreen extends StatefulWidget {
   final String petId;
+  final bool isMedical;
 
   const AddMedicalNoteScreen({
     super.key,
     required this.petId,
+    this.isMedical = false,
   });
 
   @override
@@ -21,14 +27,17 @@ class AddMedicalNoteScreen extends StatefulWidget {
 
 class _AddMedicalNoteScreenState
     extends State<AddMedicalNoteScreen> {
-  static const green = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const green = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.lavender;
 
   final _formKey = GlobalKey<FormState>();
   final ImagePicker _picker = ImagePicker();
 
   final titleController = TextEditingController();
   final notesController = TextEditingController();
+  final moodController = TextEditingController();
+  final appetiteController = TextEditingController();
+  final activityController = TextEditingController();
 
   DateTime selectedDate = DateTime.now();
   late TimeOfDay selectedTime;
@@ -36,6 +45,9 @@ class _AddMedicalNoteScreenState
   final List<XFile> selectedPhotos = [];
   bool isPickingPhoto = false;
   bool isSaving = false;
+  DocumentReference<Map<String, dynamic>>? _draft;
+  List<DiaryPhotoUpload>? _uploads;
+  bool get _selectionLocked => isSaving || _uploads != null;
 
   @override
 void initState() {
@@ -47,6 +59,9 @@ void initState() {
   void dispose() {
     titleController.dispose();
     notesController.dispose();
+  moodController.dispose();
+  appetiteController.dispose();
+  activityController.dispose();
     super.dispose();
   }
 
@@ -109,7 +124,7 @@ String formatTime() {
   }
 
   Future<void> takePhoto() async {
-    if (isPickingPhoto || selectedPhotos.length >= 3) {
+    if (_selectionLocked || isPickingPhoto || selectedPhotos.length >= 3) {
       showMessage('Maximum 3 photos per diary entry.');
       return;
     }
@@ -140,7 +155,7 @@ String formatTime() {
   }
 
   Future<void> chooseFromGallery() async {
-    if (isPickingPhoto || selectedPhotos.length >= 3) {
+    if (_selectionLocked || isPickingPhoto || selectedPhotos.length >= 3) {
       showMessage('Maximum 3 photos per diary entry.');
       return;
     }
@@ -176,7 +191,7 @@ String formatTime() {
   }
 
   void showPhotoOptions() {
-    if (isPickingPhoto) return;
+    if (_selectionLocked || isPickingPhoto) return;
 
     showModalBottomSheet(
       context: context,
@@ -234,83 +249,65 @@ String formatTime() {
   }
 
   
-Future<void> saveDiaryEntry() async {
-  if (isSaving) return;
-  if (!_formKey.currentState!.validate()) return;
-  final entryDateTime = DateTime(
-  selectedDate.year,
-  selectedDate.month,
-  selectedDate.day,
-  selectedTime.hour,
-  selectedTime.minute,
-);
-
-if (entryDateTime.isAfter(DateTime.now())) {
-  showMessage('Diary date and time cannot be in the future.');
-  return;
-}
-
-  final user = FirebaseAuth.instance.currentUser;
-
-  if (user == null) {
-    showMessage('Please log in again.');
-    return;
-  }
-
-  setState(() => isSaving = true);
-
-  try {
-    await FirebaseFirestore.instance
-        .collection('pets')
-        .doc(widget.petId)
-        .collection('medicalNotes')
-        .add({
-      'title': titleController.text.trim(),
-      'entryDate': Timestamp.fromDate(
-  DateTime(
-    selectedDate.year,
-    selectedDate.month,
-    selectedDate.day,
-    selectedTime.hour,
-    selectedTime.minute,
-  ),
-),
-      'notes': notesController.text.trim(),
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-      'ownerId': user.uid,
-      'photoPaths': <String>[],
-    });
-
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Diary entry saved successfully!'),
-      ),
+  Future<void> saveDiaryEntry() async {
+    if (isSaving || isPickingPhoto || !_formKey.currentState!.validate()) return;
+    final entryDateTime = DateTime(
+      selectedDate.year, selectedDate.month, selectedDate.day,
+      selectedTime.hour, selectedTime.minute,
     );
+    if (entryDateTime.isAfter(DateTime.now())) {
+      showMessage('The entry date and time cannot be in the future.');
+      return;
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      showMessage('Please log in again.');
+      return;
+    }
 
-    Navigator.pop(context);
-  } on FirebaseException catch (e) {
-    showMessage(
-      'Failed to save diary: ${e.message ?? e.code}',
-    );
-  } catch (e) {
-    showMessage('Something went wrong: $e');
-  } finally {
-    if (mounted) {
-      setState(() => isSaving = false);
+    setState(() => isSaving = true);
+    final store = DiaryPhotoStore();
+    try {
+      final entry = _draft ??= store.newEntry(widget.petId);
+      final photos = widget.isMedical ? <XFile>[] : selectedPhotos;
+      final uploads = _uploads ?? await store.prepare(widget.petId, entry.id, photos);
+      if (uploads.isNotEmpty) _uploads = uploads;
+      await store.save(entry, {
+        'title': titleController.text.trim(),
+        'entryKind': widget.isMedical ? 'medical' : 'diary',
+        if (!widget.isMedical && moodController.text.trim().isNotEmpty)
+          'mood': moodController.text.trim(),
+        if (!widget.isMedical && appetiteController.text.trim().isNotEmpty)
+          'appetite': appetiteController.text.trim(),
+        if (!widget.isMedical && activityController.text.trim().isNotEmpty)
+          'activity': activityController.text.trim(),
+        'entryDate': Timestamp.fromDate(entryDateTime),
+        'notes': notesController.text.trim(),
+        'ownerId': user.uid,
+      }, uploads);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.isMedical ? 'Medical note saved.' : 'Diary entry saved.')),
+      );
+      Navigator.pop(context);
+    } on StateError catch (error) {
+      showMessage(error.message.toString());
+    } catch (_) {
+      showMessage(_uploads == null
+          ? 'Unable to save the entry. Please try again.'
+          : 'Upload did not finish. Your selections are still here. Tap Save to retry.');
+    } finally {
+      if (mounted) setState(() => isSaving = false);
     }
   }
-}
-
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+    return PopScope(canPop: !isSaving, child: Scaffold(
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: widget.isMedical ? PawLinkStyle.blue : PawLinkStyle.lavender,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
@@ -320,16 +317,16 @@ if (entryDateTime.isAfter(DateTime.now())) {
           ),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Add Diary Entry',
+        title: Text(
+          widget.isMedical ? 'Add Medical Note' : 'Add Diary Entry',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
         ),
       ),
-      body: SingleChildScrollView(
+      body: PawLinkScrollBody(
         padding: const EdgeInsets.all(20),
         child: Form(
           key: _formKey,
@@ -341,20 +338,22 @@ if (entryDateTime.isAfter(DateTime.now())) {
                 padding: const EdgeInsets.all(15),
                 decoration: BoxDecoration(
                   color: lightGreen,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: PawLinkStyle.cardRadius,
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.auto_stories_outlined,
                       color: green,
                       size: 28,
                     ),
-                    SizedBox(width: 12),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Capture little moments and keep track of your pet\'s health journey.',
-                        style: TextStyle(
+                        widget.isMedical
+                            ? 'Record treatment details and medical observations.'
+                            : 'Capture daily observations and memories.',
+                        style: const TextStyle(
                           color: green,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -383,7 +382,7 @@ if (entryDateTime.isAfter(DateTime.now())) {
                   filled: true,
                   fillColor: Colors.white,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                 ),
                 validator: (value) {
@@ -419,7 +418,7 @@ if (entryDateTime.isAfter(DateTime.now())) {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: PawLinkStyle.cardRadius,
                 border: Border.all(color: Colors.grey.shade300),
               ),
               child: Row(
@@ -467,7 +466,7 @@ if (entryDateTime.isAfter(DateTime.now())) {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: PawLinkStyle.cardRadius,
                 border: Border.all(color: Colors.grey.shade300),
               ),
               child: Row(
@@ -515,7 +514,7 @@ const SizedBox(height: 20),
                   filled: true,
                   fillColor: Colors.white,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                 ),
                 validator: (value) {
@@ -528,6 +527,23 @@ const SizedBox(height: 20),
 
               const SizedBox(height: 24),
 
+              if (!widget.isMedical) ...[
+                for (final (label, controller) in [
+                  ('Mood', moodController),
+                  ('Appetite', appetiteController),
+                  ('Activity', activityController),
+                ]) ...[
+                  TextField(
+                    controller: controller,
+                    decoration: InputDecoration(labelText: '$label (optional)'),
+                    maxLength: 80,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Text(_uploads == null
+                    ? 'Private to you. Up to 3 JPEG, PNG, or WebP photos, each under 5 MiB.'
+                    : 'Retry Save to finish the upload. If you leave, delete the unfinished entry from your diary.'),
+                const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -541,7 +557,7 @@ const SizedBox(height: 20),
                   Text(
                     '${selectedPhotos.length}/3',
                     style: const TextStyle(
-                      color: Colors.grey,
+                      color: PawLinkStyle.secondaryText,
                       fontSize: 12,
                     ),
                   ),
@@ -563,8 +579,10 @@ const SizedBox(height: 20),
                         children: [
                           ClipRRect(
                             borderRadius:
-                                BorderRadius.circular(12),
-                            child: Image.file(
+                                PawLinkStyle.cardRadius,
+                            child: kIsWeb
+                                ? Image.network(selectedPhotos[i].path, width: 90, height: 90, fit: BoxFit.cover)
+                                : Image.file(
                               File(selectedPhotos[i].path),
                               width: 100,
                               height: 100,
@@ -575,7 +593,7 @@ const SizedBox(height: 20),
                             top: -7,
                             right: -7,
                             child: InkWell(
-                              onTap: () {
+                              onTap: _selectionLocked ? null : () {
                                 setState(() {
                                   selectedPhotos.removeAt(i);
                                 });
@@ -599,7 +617,7 @@ const SizedBox(height: 20),
               const SizedBox(height: 14),
 
               OutlinedButton.icon(
-                onPressed: isPickingPhoto ||
+                onPressed: _selectionLocked || isPickingPhoto ||
                         selectedPhotos.length >= 3
                     ? null
                     : showPhotoOptions,
@@ -613,21 +631,23 @@ const SizedBox(height: 20),
                   ),
                   side: const BorderSide(color: green),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                 ),
               ),
 
               const SizedBox(height: 30),
 
+              ],
+
               SizedBox(
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton.icon(
-                  onPressed: isSaving ? null : saveDiaryEntry,
+                  onPressed: isSaving || isPickingPhoto ? null : saveDiaryEntry,
                   icon: const Icon(Icons.save_outlined),
-                  label: const Text(
-                    'Save Diary Entry',
+                  label: Text(
+                    isSaving ? 'Saving...' : (widget.isMedical ? 'Save Medical Note' : 'Save Diary Entry'),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                     ),
@@ -636,7 +656,7 @@ const SizedBox(height: 20),
                     backgroundColor: green,
                     foregroundColor: Colors.white,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                 ),
@@ -647,6 +667,6 @@ const SizedBox(height: 20),
           ),
         ),
       ),
-    );
+    ));
   }
 }

@@ -1,677 +1,452 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'add_vaccination_screen.dart';
-import 'add_appointment_screen.dart';
+import '../services/care_history_store.dart';
+import '../services/reminder_timing.dart';
+import '../theme/pawlink_style.dart';
 
 class AddReminderScreen extends StatefulWidget {
-  const AddReminderScreen({super.key});
+  const AddReminderScreen({super.key, this.reminderId, this.reminder});
+
+  final String? reminderId;
+  final Map<String, dynamic>? reminder;
 
   @override
   State<AddReminderScreen> createState() => _AddReminderScreenState();
 }
 
 class _AddReminderScreenState extends State<AddReminderScreen> {
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0FAF4);
+  final _form = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _clinic = TextEditingController();
+  final _details = TextEditingController();
+  final _notes = TextEditingController();
+  final _db = FirebaseFirestore.instance;
 
-  final _formKey = GlobalKey<FormState>();
+  late final String _id =
+      widget.reminderId ?? _db.collection('reminders').doc().id;
+  late final _pets = _db
+      .collection('pets')
+      .where('ownerId', isEqualTo: FirebaseAuth.instance.currentUser?.uid)
+      .snapshots();
+  String? _petId;
+  String? _type;
+  DateTime? _event;
+  DateTime? _custom;
+  ReminderPreference _preference = ReminderPreference.atEvent;
+  bool _saving = false;
+  bool _loading = false;
+  String? _error;
 
-  final titleController = TextEditingController();
-  final notesController = TextEditingController();
+  bool get _editing => widget.reminderId != null;
+  bool get _clinical => _type == 'Vaccination' || _type == 'Vet Appointment';
+  DateTime? get _notification => _preference.notificationAt(_event, _custom);
+  DateTime? get _existingNotification {
+    final previous = widget.reminder?['reminderDateTime'];
+    return previous is Timestamp ? previous.toDate() : null;
+  }
 
-  String? selectedPetId;
-  String? selectedPetName;
-  String? selectedType;
+  bool get _linked {
+    final kind = CareHistoryKind.fromReminder(widget.reminder?['type']);
+    return widget.reminder?['sourceType'] != null ||
+        (kind != null &&
+            _editing &&
+            CareHistoryStore(_db).linkedRecordId(kind, _id, widget.reminder!) !=
+                null);
+  }
 
-  DateTime? selectedDate;
-  TimeOfDay? selectedTime;
+  @override
+  void initState() {
+    super.initState();
+    final data = widget.reminder;
+    if (data == null) return;
+    _petId = data['petId'] as String?;
+    final type = data['type'];
+    _type = reminderTypes.contains(type) ? type as String : 'Other';
+    _title.text = (data['title'] ?? '').toString();
+    _notes.text = (data['notes'] ?? '').toString();
+    _details.text = (data['details'] ?? '').toString();
+    _clinic.text = (data['clinic'] ?? '').toString();
+    if (!data.containsKey('clinic') && _notes.text.startsWith('Clinic: ')) {
+      _clinic.text = _notes.text.substring(8).trim();
+    }
+    _event = reminderEventTimestamp(data)?.toDate().toLocal();
+    _preference = ReminderPreference.fromData(data['notificationPreference']);
+    if (_preference == ReminderPreference.custom &&
+        data['reminderDateTime'] is Timestamp) {
+      _custom = (data['reminderDateTime'] as Timestamp).toDate().toLocal();
+    }
+    if (_linked && !data.containsKey('clinic') && _petId != null) {
+      _loadLegacyClinic(data);
+    }
+  }
 
-  bool isSaving = false;
-  bool isOpeningHealthForm = false;
-
-  final List<String> reminderTypes = [
-    'Vaccination',
-    'Vet Appointment',
-    'Medication',
-    'Grooming',
-    'Other',
-  ];
+  Future<void> _loadLegacyClinic(Map<String, dynamic> data) async {
+    final kind = CareHistoryKind.fromReminder(data['type']);
+    if (kind == null) return;
+    _loading = true;
+    try {
+      final record = await CareHistoryStore(_db).readLinkedRecord(
+        petId: _petId!,
+        kind: kind,
+        reminderId: _id,
+        reminder: data,
+      );
+      if (mounted && record?['clinic'] is String) {
+        _clinic.text = record!['clinic'] as String;
+      }
+    } on FirebaseException {
+      if (mounted) _error = 'The linked clinic details could not be loaded. You can enter them here.';
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
-    titleController.dispose();
-    notesController.dispose();
+    for (final controller in [_title, _clinic, _details, _notes]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _pickDate() async {
+  Future<void> _pickDateTime({required bool custom}) async {
     final now = DateTime.now();
-
-    final picked = await showDatePicker(
+    final start = DateUtils.dateOnly(now);
+    final existing = custom ? (_custom ?? _event) : _event;
+    final initial = existing != null && !existing.isBefore(start)
+        ? existing
+        : now;
+    final day = await showDatePicker(
       context: context,
-      initialDate: selectedDate ?? now,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: DateTime(2100),
+      initialDate: initial,
+      firstDate: start,
+      lastDate: DateTime(2100, 12, 31),
+      helpText: custom ? 'Notification date' : 'Scheduled event date',
     );
-
-    if (picked != null && mounted) {
-      setState(() {
-        selectedDate = picked;
-      });
-    }
-  }
-
-  Future<void> _pickTime() async {
-    final picked = await showTimePicker(
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(
       context: context,
-      initialTime: selectedTime ?? TimeOfDay.now(),
+      initialTime: TimeOfDay.fromDateTime(initial),
+      helpText: custom ? 'Notification time' : 'Scheduled event time',
     );
-
-    if (picked != null && mounted) {
-      setState(() {
-        selectedTime = picked;
-      });
-    }
-  }
-
-  String get formattedDate {
-    if (selectedDate == null) {
-      return 'Select reminder date';
-    }
-
-    final date = selectedDate!;
-
-    return '${date.day.toString().padLeft(2, '0')}/'
-        '${date.month.toString().padLeft(2, '0')}/'
-        '${date.year}';
-  }
-
-  // =========================================================
-  // OPEN HEALTH RECORD FORM
-  // =========================================================
-
-  Future<void> _openHealthRecordForm(String type) async {
-    if (isOpeningHealthForm || isSaving) return;
-
-    if (selectedPetId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a pet first.'),
-        ),
-      );
-
-      setState(() {
-        selectedType = null;
-      });
-
-      return;
-    }
-
-    Widget screen;
-
-    if (type == 'Vaccination') {
-      screen = AddVaccinationScreen(
-        petId: selectedPetId!,
-      );
-    } else if (type == 'Vet Appointment') {
-      screen = AddAppointmentScreen(
-        petId: selectedPetId!,
-      );
-    } else {
-      return;
-    }
-
-    setState(() {
-      isOpeningHealthForm = true;
-    });
-
-    try {
-      final result = await Navigator.push<dynamic>(
-        context,
-        MaterialPageRoute(
-          builder: (context) => screen,
-        ),
-      );
-
-      if (!mounted) return;
-
-      if (result == true) {
-        // Record saved successfully.
-        // Close Add Reminder and return to Reminders List.
-        Navigator.pop(context, true);
-        return;
-      }
-
-      // User cancelled or the form returned without a result.
-      // Reset the category to avoid reopening the form.
-      setState(() {
-        selectedType = null;
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          isOpeningHealthForm = false;
-        });
-      }
-    }
-  }
-
-  // =========================================================
-  // SAVE MANUAL REMINDER
-  // =========================================================
-
-  Future<void> _saveReminder() async {
-    if (isSaving || isOpeningHealthForm) return;
-
-    // Vaccination and Vet Appointment must use
-    // their dedicated Health Records forms.
-    if (selectedType == 'Vaccination' ||
-        selectedType == 'Vet Appointment') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Please complete the vaccination or appointment form.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    if (selectedPetId == null || selectedPetName == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a pet.'),
-        ),
-      );
-      return;
-    }
-
-    if (selectedDate == null || selectedTime == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a date and time.'),
-        ),
-      );
-      return;
-    }
-
-    final reminderDateTime = DateTime(
-      selectedDate!.year,
-      selectedDate!.month,
-      selectedDate!.day,
-      selectedTime!.hour,
-      selectedTime!.minute,
+    if (time == null || !mounted) return;
+    final value = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      time.hour,
+      time.minute,
     );
-
-    if (!reminderDateTime.isAfter(DateTime.now())) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select a future date and time.'),
-        ),
+    if (value.hour != time.hour || value.minute != time.minute) {
+      setState(
+        () => _error = 'That time does not exist in your local time zone. Choose another time.',
       );
       return;
     }
-
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please log in to save reminders.'),
-        ),
-      );
-      return;
-    }
-
     setState(() {
-      isSaving = true;
+      if (custom) {
+        _custom = value;
+      } else {
+        _event = value;
+      }
+      _error = null;
     });
+  }
 
+  String _format(DateTime date) {
+    final local = date.toLocal();
+    final locale = MaterialLocalizations.of(context);
+    final offset = local.timeZoneOffset.inMinutes;
+    final sign = offset < 0 ? '-' : '+';
+    final hours = (offset.abs() ~/ 60).toString().padLeft(2, '0');
+    final minutes = (offset.abs() % 60).toString().padLeft(2, '0');
+    return '${locale.formatMediumDate(local)} at ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(local))} (UTC$sign$hours:$minutes)';
+  }
+
+  Future<void> _save() async {
+    if (_saving || _loading || !_form.currentState!.validate()) return;
+    final error = reminderTimingError(
+      _event,
+      _notification,
+      DateTime.now(),
+      existingNotification: _existingNotification,
+    );
+    if (_petId == null || error != null) {
+      setState(() => _error = error ?? 'Choose a pet.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
-      await FirebaseFirestore.instance.collection('reminders').add({
-        'ownerId': user.uid,
-        'petId': selectedPetId!,
-        'petName': selectedPetName!,
-        'title': titleController.text.trim(),
-        'type': selectedType!,
-        'reminderDateTime': Timestamp.fromDate(reminderDateTime),
-        'notes': notesController.text.trim(),
-        'status': 'upcoming',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
+      final reply =
+          await FirebaseFunctions.instanceFor(region: 'asia-southeast1')
+              .httpsCallable('saveReminderSchedule')
+              .call<Map<String, dynamic>>({
+                'reminderId': _id,
+                'petId': _petId,
+                if (_editing)
+                  'expectedVersion': widget.reminder?['scheduleVersion'] ?? 0,
+                'type': _type,
+                'title': _title.text.trim(),
+                'clinic': _clinical ? _clinic.text.trim() : '',
+                'details': _details.text.trim(),
+                'notes': _notes.text.trim(),
+                'eventMs': _event!.millisecondsSinceEpoch,
+                'preference': _preference.name,
+                if (_preference == ReminderPreference.custom)
+                  'customMs': _custom!.millisecondsSinceEpoch,
+              });
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Reminder saved successfully!'),
-          backgroundColor: green,
-        ),
-      );
-
-      Navigator.pop(context, true);
-    } on FirebaseException catch (e) {
-      if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Failed to save reminder: ${e.message ?? e.code}',
+            reply.data['notificationRearmed'] == true
+                ? 'Reminder saved. One new notification is scheduled.'
+                : 'Reminder saved.',
           ),
-          backgroundColor: Colors.red,
         ),
       );
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Something went wrong. Please try again.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
+      Navigator.pop(context, true);
+    } on FirebaseFunctionsException catch (error) {
       if (mounted) {
-        setState(() {
-          isSaving = false;
-        });
+        setState(
+          () => _error = error.message ?? 'Could not save the reminder.',
+        );
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  // =========================================================
-  // INPUT DECORATION
-  // =========================================================
+  InputDecoration _decoration(String label, IconData icon) => InputDecoration(
+    labelText: label,
+    prefixIcon: Icon(icon, color: PawLinkStyle.midnight),
+    filled: true,
+    fillColor: PawLinkStyle.ivory,
+    border: OutlineInputBorder(borderRadius: PawLinkStyle.cardRadius),
+  );
 
-  InputDecoration _decoration(String hint, IconData icon) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(
-        color: Colors.grey,
-        fontSize: 13,
-      ),
-      prefixIcon: Icon(icon, color: green),
-      filled: true,
-      fillColor: const Color(0xFFFAFAFA),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.grey.shade300),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: Colors.grey.shade200),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: green,
-          width: 1.5,
-        ),
-      ),
-    );
-  }
-
-  Widget _label(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  // =========================================================
-  // PET DROPDOWN
-  // =========================================================
-
-  Widget _petDropdown() {
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      return const Text(
-        'Please log in to select a pet.',
-        style: TextStyle(color: Colors.red),
+  Widget _petPicker() {
+    if (FirebaseAuth.instance.currentUser == null) {
+      return const Text('Sign in to choose a pet and save a reminder.');
+    }
+    if (_editing) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.pets_outlined),
+        title: const Text('Pet'),
+        subtitle: Text((widget.reminder?['petName'] ?? 'Pet').toString()),
       );
     }
-
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('pets')
-          .where('ownerId', isEqualTo: user.uid)
-          .snapshots(),
+      stream: _pets,
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Text(
-            'Unable to load pets. Please try again.',
-            style: TextStyle(color: Colors.red),
-          );
-        }
-
-        if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(color: green),
-          );
-        }
-
-        final pets = snapshot.data!.docs;
-
+        if (snapshot.hasError) return const Text('Unable to load pets.');
+        if (!snapshot.hasData) return const LinearProgressIndicator();
+        final pets = snapshot.data!.docs
+            .where((pet) => pet.data()['deletionStatus'] != 'deleting')
+            .toList();
         if (pets.isEmpty) {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: lightGreen,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.info_outline, color: green),
-                SizedBox(width: 10),
-                Expanded(
+          return const Text('Add a pet before scheduling a reminder.');
+        }
+        return DropdownButtonFormField<String>(
+          isExpanded: true,
+          initialValue: pets.any((pet) => pet.id == _petId) ? _petId : null,
+          decoration: _decoration('Pet', Icons.pets_outlined),
+          items: pets
+              .map(
+                (pet) => DropdownMenuItem(
+                  value: pet.id,
                   child: Text(
-                    'No pets found. Please register a pet first.',
-                    style: TextStyle(fontSize: 13),
+                    (pet.data()['name'] ?? 'Pet').toString(),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ],
-            ),
-          );
-        }
-
-        final validSelectedPetId =
-            pets.any((pet) => pet.id == selectedPetId)
-                ? selectedPetId
-                : null;
-
-        return DropdownButtonFormField<String>(
-          key: ValueKey(validSelectedPetId),
-          initialValue: validSelectedPetId,
-          decoration: _decoration(
-            'Choose your pet',
-            Icons.pets,
-          ),
-          items: pets.map((pet) {
-            final data = pet.data();
-            final name =
-                (data['name'] ?? 'Unnamed Pet').toString();
-
-            return DropdownMenuItem<String>(
-              value: pet.id,
-              child: Text(name),
-            );
-          }).toList(),
-          onChanged: (isSaving || isOpeningHealthForm)
-              ? null
-              : (value) {
-                  if (value == null) return;
-
-                  final selectedPet = pets.firstWhere(
-                    (pet) => pet.id == value,
-                  );
-
-                  setState(() {
-                    selectedPetId = selectedPet.id;
-                    selectedPetName =
-                        (selectedPet.data()['name'] ??
-                                'Unnamed Pet')
-                            .toString();
-                  });
-                },
-          validator: (value) {
-            if (value == null) {
-              return 'Please select a pet';
-            }
-            return null;
-          },
+              )
+              .toList(),
+          onChanged: _saving ? null : (value) => setState(() => _petId = value),
+          validator: (value) => value == null ? 'Choose a pet.' : null,
         );
       },
     );
   }
 
-  // =========================================================
-  // UI
-  // =========================================================
+  (String, String) get _labels => switch (_type) {
+    'Vaccination' => ('Vaccine name', 'Dose or series'),
+    'Vet Appointment' => ('Visit reason', 'Veterinarian or visit instructions'),
+    'Medication' => ('Medication name', 'Dosage or instructions'),
+    'Deworming' => ('Deworming treatment', 'Product or dosage'),
+    'Grooming' => ('Grooming service', 'Groomer or grooming instructions'),
+    _ => ('Reminder title', 'Details'),
+  };
+
+  Widget _text(
+    TextEditingController controller,
+    String label,
+    IconData icon,
+    int limit, {
+    bool required = false,
+  }) => TextFormField(
+    controller: controller,
+    enabled: !_saving,
+    maxLength: limit,
+    maxLines: controller == _notes ? 3 : 1,
+    decoration: _decoration(label, icon),
+    validator: (value) =>
+        required && (value ?? '').trim().isEmpty ? 'Enter $label.' : null,
+  );
 
   @override
   Widget build(BuildContext context) {
+    final (titleLabel, detailsLabel) = _labels;
+    final notification = _notification;
+    final timingError = _event == null
+        ? null
+        : reminderTimingError(
+            _event,
+            notification,
+            DateTime.now(),
+            existingNotification: _existingNotification,
+          );
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        centerTitle: true,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new,
-            color: green,
-          ),
-          onPressed: (isSaving || isOpeningHealthForm)
-              ? null
-              : () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Add Reminder',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        backgroundColor: PawLinkStyle.apricot,
+        title: Text(_editing ? 'Edit Reminder' : 'Add Reminder'),
       ),
       body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+        child: PawLinkScrollBody(
+          padding: const EdgeInsets.all(20),
+          child: Form(
+            key: _form,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: lightGreen,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.notifications_active_outlined,
-                        color: green,
-                        size: 35,
-                      ),
-                      SizedBox(width: 15),
-                      Expanded(
-                        child: Text(
-                          'Schedule important care for your furry friend!',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 28),
-
-                // SELECT PET
-                _label('Select Pet *'),
-                _petDropdown(),
-
-                const SizedBox(height: 20),
-
-                // REMINDER TYPE
-                _label('Reminder Type *'),
+                if (_loading) const LinearProgressIndicator(),
+                _petPicker(),
+                const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
-                  key: ValueKey(selectedType),
-                  initialValue: selectedType,
+                  isExpanded: true,
+                  initialValue: _type,
                   decoration: _decoration(
-                    'Choose reminder type',
+                    'Reminder type',
                     Icons.category_outlined,
                   ),
-                  items: reminderTypes.map((type) {
-                    return DropdownMenuItem<String>(
-                      value: type,
-                      child: Text(type),
-                    );
-                  }).toList(),
-                  onChanged: (isSaving || isOpeningHealthForm)
+                  items: reminderTypes
+                      .map(
+                        (type) =>
+                            DropdownMenuItem(value: type, child: Text(type)),
+                      )
+                      .toList(),
+                  onChanged: _saving || _linked
                       ? null
-                      : (value) async {
-                          if (value == null) return;
-
-                          setState(() {
-                            selectedType = value;
-                          });
-
-                          if (value == 'Vaccination' ||
-                              value == 'Vet Appointment') {
-                            await _openHealthRecordForm(value);
+                      : (value) => setState(() {
+                          _type = value;
+                          _details.clear();
+                        }),
+                  validator: (value) =>
+                      value == null ? 'Choose a reminder type.' : null,
+                ),
+                const SizedBox(height: 16),
+                _text(_title, titleLabel, Icons.title, 120, required: true),
+                if (_clinical)
+                  _text(
+                    _clinic,
+                    'Veterinary clinic (optional)',
+                    Icons.local_hospital_outlined,
+                    160,
+                  ),
+                _text(
+                  _details,
+                  '$detailsLabel (optional)',
+                  Icons.info_outline,
+                  300,
+                ),
+                _text(_notes, 'Notes (optional)', Icons.notes_outlined, 1000),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _saving
+                      ? null
+                      : () => _pickDateTime(custom: false),
+                  icon: const Icon(Icons.event_outlined),
+                  label: Text(
+                    _event == null
+                        ? 'Choose scheduled event date and time'
+                        : 'Event: ${_format(_event!)}',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<ReminderPreference>(
+                  isExpanded: true,
+                  initialValue: _preference,
+                  decoration: _decoration(
+                    'Notification preference',
+                    Icons.notifications_outlined,
+                  ),
+                  items: ReminderPreference.values
+                      .map(
+                        (value) => DropdownMenuItem(
+                          value: value,
+                          child: Text(value.label),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _saving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() {
+                              _preference = value;
+                              _error = null;
+                            });
                           }
                         },
-                  validator: (value) {
-                    if (value == null) {
-                      return 'Please select reminder type';
-                    }
-                    return null;
-                  },
                 ),
-
-                const SizedBox(height: 20),
-
-                // REMINDER TITLE
-                _label('Reminder Title *'),
-                TextFormField(
-                  controller: titleController,
-                  enabled: !isSaving && !isOpeningHealthForm,
-                  decoration: _decoration(
-                    'e.g. Give medication',
-                    Icons.edit_note_outlined,
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Please enter reminder title';
-                    }
-                    return null;
-                  },
-                ),
-
-                const SizedBox(height: 20),
-
-                // REMINDER DATE
-                _label('Reminder Date *'),
-                InkWell(
-                  onTap: (isSaving || isOpeningHealthForm)
-                      ? null
-                      : _pickDate,
-                  child: InputDecorator(
-                    decoration: _decoration(
-                      'Select reminder date',
-                      Icons.calendar_month_outlined,
-                    ),
-                    child: Text(
-                      formattedDate,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: selectedDate == null
-                            ? Colors.grey
-                            : Colors.black87,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                // REMINDER TIME
-                _label('Reminder Time *'),
-                InkWell(
-                  onTap: (isSaving || isOpeningHealthForm)
-                      ? null
-                      : _pickTime,
-                  child: InputDecorator(
-                    decoration: _decoration(
-                      'Select reminder time',
-                      Icons.access_time,
-                    ),
-                    child: Text(
-                      selectedTime == null
-                          ? 'Select reminder time'
-                          : selectedTime!.format(context),
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: selectedTime == null
-                            ? Colors.grey
-                            : Colors.black87,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 20),
-
-                // ADDITIONAL NOTES
-                _label('Additional Notes'),
-                TextFormField(
-                  controller: notesController,
-                  enabled: !isSaving && !isOpeningHealthForm,
-                  maxLines: 4,
-                  maxLength: 250,
-                  decoration: _decoration(
-                    'Add any important details (optional)',
-                    Icons.description_outlined,
-                  ),
-                ),
-
-                const SizedBox(height: 30),
-
-                // SAVE BUTTON
-                SizedBox(
-                  width: double.infinity,
-                  height: 55,
-                  child: ElevatedButton.icon(
-                    onPressed: (isSaving || isOpeningHealthForm)
+                if (_preference == ReminderPreference.custom) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _saving
                         ? null
-                        : _saveReminder,
-                    icon: isSaving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.check,
-                            color: Colors.white,
-                          ),
+                        : () => _pickDateTime(custom: true),
+                    icon: const Icon(Icons.schedule),
                     label: Text(
-                      isSaving ? 'Saving...' : 'Save Reminder',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      _custom == null
+                          ? 'Choose custom notification date and time'
+                          : _format(_custom!),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: green,
-                      disabledBackgroundColor: green,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  notification == null
+                      ? 'Select dates to see when the notification will be sent.'
+                      : 'Notification: ${_format(notification)}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (_editing)
+                  const Text(
+                    'Changing a notification time after an alert was sent schedules one new alert.',
+                  ),
+                if ((_error ?? timingError) case final message?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      message,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
                       ),
                     ),
                   ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _saving || _loading ? null : _save,
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(_saving ? 'Saving…' : 'Save Reminder'),
                 ),
               ],
             ),

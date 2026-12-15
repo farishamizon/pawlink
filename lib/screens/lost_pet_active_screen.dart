@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 import 'public_lost_pet_screen.dart';
@@ -10,9 +11,9 @@ class LostPetActiveScreen extends StatelessWidget {
     required this.petName,
   });
 
-  static const Color green = Color(0xFF0F9D58);
+  static const Color green = PawLinkStyle.midnight;
   static const Color red = Color(0xFFE74C5B);
-  static const Color lightRed = Color(0xFFFFF1F2);
+  static const Color lightRed = PawLinkStyle.coral;
 
   void _showDemoMessage(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -27,9 +28,9 @@ class LostPetActiveScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.coral,
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(
@@ -47,7 +48,7 @@ class LostPetActiveScreen extends StatelessWidget {
         ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: PawLinkScrollBody(
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -57,7 +58,7 @@ class LostPetActiveScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
                   color: lightRed,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: PawLinkStyle.cardRadius,
                   border: Border.all(
                     color: red.withValues(alpha: 0.2),
                   ),
@@ -97,7 +98,7 @@ class LostPetActiveScreen extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                         height: 1.5,
                       ),
                     ),
@@ -122,13 +123,13 @@ class LostPetActiveScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(17),
-                  border: Border.all(color: Colors.grey.shade200),
+                  border: Border.all(color: PawLinkStyle.outline),
                 ),
                 child: Row(
                   children: [
                     const CircleAvatar(
                       radius: 30,
-                      backgroundColor: Color(0xFFF0F9F3),
+                      backgroundColor: PawLinkStyle.coral,
                       child: Icon(
                         Icons.pets,
                         color: green,
@@ -191,7 +192,7 @@ class LostPetActiveScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(17),
-                  border: Border.all(color: Colors.grey.shade200),
+                  border: Border.all(color: PawLinkStyle.outline),
                 ),
                 child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +217,7 @@ class LostPetActiveScreen extends StatelessWidget {
                       'When Lost Pet Mode is active, public finders may view only the emergency contact details that the owner has approved.',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                         height: 1.6,
                       ),
                     ),
@@ -269,7 +270,7 @@ class LostPetActiveScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 17),
                     side: const BorderSide(color: green),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                 ),
@@ -296,7 +297,7 @@ class LostPetActiveScreen extends StatelessWidget {
                     backgroundColor: red,
                     padding: const EdgeInsets.symmetric(vertical: 17),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                 ),
@@ -310,7 +311,7 @@ class LostPetActiveScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 11,
-                    color: Colors.grey,
+                    color: PawLinkStyle.secondaryText,
                   ),
                 ),
               ),

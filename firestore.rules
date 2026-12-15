@@ -1,0 +1,498 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // 1. USER PROFILES
+    // ==========================================
+    match /users/{userId} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == userId;
+    }
+
+    // ==========================================
+    // 2. PRIVATE PET PROFILES
+    // ==========================================
+    match /pets/{petId} {
+
+      // Only the owner can create a pet.
+      // Lost Pet Mode must start inactive.
+      allow create: if request.auth != null
+        && request.resource.data.ownerId == request.auth.uid
+
+        // NEW: Delete Pet Protection.
+&& !request.resource.data.keys().hasAny([
+  'publicId',
+  'qrTagVersion',
+  'deletionStatus',
+  'deletionToken',
+  'deletionLeaseUntil',
+  'deletionStartedAt'
+])
+
+        && (
+          !request.resource.data.keys().hasAny(['lostMode'])
+          || request.resource.data.lostMode == false
+        );
+
+      // Only the owner can read their pet.
+      allow read: if request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+
+      // Pet deletion is handled by Cloud Functions.
+      allow delete: if false;
+
+      // Owner cannot change ownerId.
+      // Existing publicId cannot be changed or removed.
+      // Only Cloud Functions can change lostMode.
+      allow update: if request.auth != null
+        && resource.data.ownerId == request.auth.uid
+
+        // NEW: Delete Pet Protection.
+        && resource.data.get('deletionStatus', '')
+          != 'deleting'
+
+        && !request.resource.data.diff(resource.data)
+  .affectedKeys().hasAny([
+    'deletionStatus',
+    'deletionToken',
+    'deletionLeaseUntil',
+    'deletionStartedAt'
+  ])
+
+        && request.resource.data.ownerId
+          == resource.data.ownerId
+
+        // Prevent client-side Lost Pet Mode changes.
+        && !request.resource.data.diff(resource.data)
+          .affectedKeys().hasAny(['lostMode'])
+
+        // Only trusted backend can manage publicId.
+&& !request.resource.data.diff(resource.data)
+  .affectedKeys().hasAny(['publicId', 'qrTagVersion']);
+
+      // ========================================
+      // 3. HEALTH RECORDS
+      // ========================================
+
+      // NEW: Delete Pet Protection.
+      // No client writes while pet is deleting.
+      function canWritePetRecords() {
+        return request.auth != null
+          && exists(
+            /databases/$(database)/documents/pets/$(petId)
+          )
+          && get(
+            /databases/$(database)/documents/pets/$(petId)
+          ).data.ownerId == request.auth.uid
+          && get(
+            /databases/$(database)/documents/pets/$(petId)
+          ).data.get('deletionStatus', '') != 'deleting';
+      }
+
+      function canReadPetRecords() {
+        return request.auth != null
+          && exists(
+            /databases/$(database)/documents/pets/$(petId)
+          )
+          && get(
+            /databases/$(database)/documents/pets/$(petId)
+          ).data.ownerId == request.auth.uid;
+      }
+
+      match /vaccinations/{vaccinationId} {
+        allow read: if canReadPetRecords();
+        allow create, update, delete:
+          if canWritePetRecords();
+      }
+
+      match /appointments/{appointmentId} {
+        allow read: if canReadPetRecords();
+        allow create, update, delete:
+          if canWritePetRecords();
+      }
+
+      match /medicalNotes/{noteId} {
+        allow read: if canReadPetRecords();
+        allow create, update, delete:
+          if canWritePetRecords();
+      }
+    }
+
+    /// ==========================================
+// 4. PRIVATE PUBLIC-ID MAPPING
+// ==========================================
+
+match /publicPetLinks/{publicId} {
+  // Backend-only access.
+  allow read, write: if false;
+}
+
+match /revokedPetQrTags/{tagDigest} {
+  allow read, write: if false;
+}
+
+match /qrTagOtpChallenges/{challengeId} {
+  allow read, write: if false;
+}
+
+match /demoQrTagMailbox/{messageId} {
+  allow read, write: if false;
+}
+
+    // ==========================================
+// 5. PUBLIC PET PROFILES
+// ==========================================
+
+match /publicPets/{publicId} {
+  // Anyone with the QR identifier can view
+  // the specific public pet profile.
+  allow get: if true;
+
+  // Prevent enumeration through collection queries.
+  allow list: if false;
+
+  // Only trusted backend can manage public profiles.
+  allow create, update, delete: if false;
+}
+
+    // ==========================================
+    // 6. LOST PET OTP CHALLENGES
+    // ==========================================
+    match /lostPetOtpChallenges/{challengeId} {
+
+      // OTP records are backend-only.
+      // Firebase Admin SDK bypasses client rules.
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // 7. LOST PET ACTIVITY LOGS
+    // ==========================================
+    match /lostPetActivityLogs/{logId} {
+
+      // Security audit logs are backend-only.
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // 8. LOST PET OTP RATE LIMITS
+    // ==========================================
+    match /lostPetOtpRateLimits/{userId} {
+
+      // Backend-only access.
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // 9. FOUND PET REPORTS
+    // ==========================================
+    match /foundPetReports/{reportId} {
+
+      // Only the pet owner can read reports
+      // associated with their account.
+      allow get, list: if request.auth != null
+        && resource.data.ownerId == request.auth.uid;
+
+      // Reports can only be created or modified
+      // through trusted Cloud Functions.
+      allow create, update, delete: if false;
+    }
+
+    // ==========================================
+    // 10. FOUND PET REPORT RATE LIMITS
+    // ==========================================
+    match /foundPetReportRateLimits/{rateLimitId} {
+
+      // Rate-limit records are backend-only.
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // 11. PET CARE REMINDERS
+    // ==========================================
+    match /reminders/{reminderId} {
+
+      function signedIn() {
+        return request.auth != null;
+      }
+
+      function petBelongsToOwner(petId) {
+        return petId is string
+          && exists(
+            /databases/$(database)/documents/pets/$(petId)
+          )
+          && get(
+            /databases/$(database)/documents/pets/$(petId)
+          ).data.ownerId == request.auth.uid;
+      }
+
+      // NEW: Delete Pet Protection.
+      // Prevent reminder writes while deleting.
+      function petIsNotDeleting(petId) {
+        return petId is string
+          && exists(
+            /databases/$(database)/documents/pets/$(petId)
+          )
+          && get(
+            /databases/$(database)/documents/pets/$(petId)
+          ).data.get('deletionStatus', '') != 'deleting';
+      }
+
+      // Verify the referenced appointment or vaccination
+      // exists under the owner's pet.
+      //
+      // existsAfter() supports records created in
+      // the same Firestore WriteBatch.
+      function validSource() {
+        let data = request.resource.data;
+
+        return !data.keys().hasAny([
+            'sourceType',
+            'sourceId',
+            'sourceSlot'
+          ])
+          || (
+            data.keys().hasAll([
+              'sourceType',
+              'sourceId',
+              'sourceSlot'
+            ])
+            && (
+              (
+                data.sourceType == 'appointment'
+                && data.sourceSlot == 'appointment'
+                && existsAfter(
+                  /databases/$(database)/documents/pets/$(data.petId)/appointments/$(data.sourceId)
+                )
+              )
+              ||
+              (
+                data.sourceType == 'vaccination'
+                && data.sourceSlot in [
+                  'scheduled',
+                  'nextDose'
+                ]
+                && existsAfter(
+                  /databases/$(database)/documents/pets/$(data.petId)/vaccinations/$(data.sourceId)
+                )
+              )
+            )
+          );
+      }
+
+      // Validate reminder fields and data types.
+      function validReminder() {
+        return request.resource.data.keys().hasAll([
+            'ownerId',
+            'petId',
+            'petName',
+            'title',
+            'type',
+            'reminderDateTime',
+            'notes',
+            'status',
+            'createdAt'
+          ])
+
+          && request.resource.data.keys().hasOnly([
+            'ownerId',
+            'petId',
+            'petName',
+            'title',
+            'type',
+            'reminderDateTime',
+            'notes',
+            'status',
+            'createdAt',
+            'sourceType',
+            'sourceId',
+            'sourceSlot',
+            'eventDateTime',
+            'notificationPreference',
+            'notificationRevision',
+            'scheduleVersion',
+            'clinic',
+            'details'
+          ])
+
+          && request.resource.data.ownerId is string
+          && request.resource.data.petId is string
+          && request.resource.data.petName is string
+          && request.resource.data.title is string
+          && request.resource.data.type is string
+          && request.resource.data.notes is string
+          && request.resource.data.reminderDateTime is timestamp
+          && request.resource.data.createdAt is timestamp
+          && (
+            !request.resource.data.keys().hasAny(['eventDateTime'])
+            || (
+              request.resource.data.eventDateTime is timestamp
+              && request.resource.data.eventDateTime >= request.resource.data.reminderDateTime
+              && request.resource.data.notificationPreference in [
+                'atEvent', 'before15', 'before30', 'before60', 'beforeDay', 'custom'
+              ]
+              && request.resource.data.notificationRevision is int
+              && request.resource.data.notificationRevision >= 0
+              && request.resource.data.scheduleVersion is int
+              && request.resource.data.scheduleVersion > 0
+              && request.resource.data.clinic is string
+              && request.resource.data.details is string
+            )
+          )
+
+          && request.resource.data.status in [
+            'upcoming',
+            'completed',
+            'cancelled'
+          ]
+
+          // Manual reminders have no source metadata.
+          // Automatic reminders require all three fields.
+          && (
+            !request.resource.data.keys().hasAny([
+              'sourceType',
+              'sourceId',
+              'sourceSlot'
+            ])
+            ||
+            (
+              request.resource.data.keys().hasAll([
+                'sourceType',
+                'sourceId',
+                'sourceSlot'
+              ])
+
+              && request.resource.data.sourceType in [
+                'vaccination',
+                'appointment'
+              ]
+
+              && request.resource.data.sourceId is string
+              && request.resource.data.sourceId.size() > 0
+
+              && request.resource.data.sourceSlot in [
+                'scheduled',
+                'nextDose',
+                'appointment'
+              ]
+
+              && (
+                (
+                  request.resource.data.sourceType == 'vaccination'
+                  && request.resource.data.sourceSlot in [
+                    'scheduled',
+                    'nextDose'
+                  ]
+                )
+                ||
+                (
+                  request.resource.data.sourceType == 'appointment'
+                  && request.resource.data.sourceSlot
+                    == 'appointment'
+                )
+              )
+            )
+          );
+      }
+
+      // CREATE
+      // Only the owner can create reminders
+      // for pets belonging to their account.
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && petBelongsToOwner(request.resource.data.petId)
+
+        // NEW: Delete Pet Protection.
+        && petIsNotDeleting(request.resource.data.petId)
+
+        && validReminder()
+        && validSource()
+        && !request.resource.data.keys().hasAny([
+          'eventDateTime', 'notificationPreference', 'notificationRevision', 'scheduleVersion', 'clinic', 'details'
+        ])
+        && request.resource.data.status == 'upcoming';
+
+      // READ
+      // Only the owner can read their reminders.
+      allow get, list: if signedIn()
+        && resource.data.ownerId == request.auth.uid;
+
+      // UPDATE
+      // Protect ownerId, petId, createdAt,
+      // and automatic reminder source references.
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.petId == resource.data.petId
+        && request.resource.data.createdAt == resource.data.createdAt
+
+        && !request.resource.data.diff(resource.data)
+          .affectedKeys().hasAny([
+            'sourceType',
+            'sourceId',
+            'sourceSlot',
+            'eventDateTime',
+            'notificationPreference',
+            'notificationRevision',
+            'scheduleVersion',
+            'clinic',
+            'details'
+          ])
+        && (!resource.data.keys().hasAny(['eventDateTime']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+        && (resource.data.status == 'cancelled'
+          ? request.resource.data.status == 'cancelled'
+          : request.resource.data.status != 'cancelled' || resource.data.status == 'upcoming')
+
+        && petBelongsToOwner(request.resource.data.petId)
+
+        // NEW: Delete Pet Protection.
+        && petIsNotDeleting(request.resource.data.petId)
+
+        && validReminder();
+
+      // DELETE
+      // Only the owner can delete their reminders.
+      allow delete: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+
+        // NEW: Delete Pet Protection.
+        && petIsNotDeleting(resource.data.petId);
+    }
+
+
+    // ==========================================
+    // 12. USER NOTIFICATIONS
+    // ==========================================
+    match /notifications/{notificationId} {
+
+      // Only the notification owner can read it.
+      allow get, list: if request.auth != null
+        && resource.data.userId == request.auth.uid;
+
+      // Notifications are created by trusted backend only.
+      allow create, delete: if false;
+
+      // Owner can only mark an unread notification as read.
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && resource.data.isRead == false
+        && request.resource.data.isRead == true
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['isRead']);
+    }
+
+// ==========================================
+// PRIVATE FCM DEVICE TOKENS
+// ==========================================
+
+match /deviceTokens/{tokenId} {
+  allow read, write: if false;
+}
+
+  }
+}

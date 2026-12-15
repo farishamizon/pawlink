@@ -1,27 +1,32 @@
+import 'pet_portrait.dart';
+import '../theme/pawlink_style.dart';
 import 'package:flutter/material.dart';
+
 import 'pet_profile_screen.dart';
 import 'add_pet_screen.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../firebase_environment.dart';
 
 class PetsScreen extends StatelessWidget {
   const PetsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    const green = Color(0xFF0F9D58);
-    const lightGreen = Color(0xFFF0FAF4);
+    const green = PawLinkStyle.midnight;
+    const lightGreen = PawLinkStyle.mist;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.mist,
         elevation: 0,
         centerTitle: true,
         title: const Text(
           'My Pets',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 22,
             fontWeight: FontWeight.bold,
           ),
@@ -29,18 +34,12 @@ class PetsScreen extends StatelessWidget {
         actions: [
           IconButton(
             onPressed: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => const AddPetScreen(),
-    ),
-  );
-},
-            icon: const Icon(
-              Icons.add_circle_outline,
-              color: green,
-              size: 28,
-            ),
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const AddPetScreen()),
+              );
+            },
+            icon: const Icon(Icons.add_circle_outline, color: green, size: 28),
           ),
         ],
       ),
@@ -48,134 +47,130 @@ class PetsScreen extends StatelessWidget {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+
+child: PawLinkScrollBody(
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+
               const SizedBox(height: 15),
 
               const Text(
                 'Your furry family 🐾',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.grey,
-                ),
+                style: TextStyle(fontSize: 16, color: PawLinkStyle.secondaryText),
               ),
 
               const SizedBox(height: 25),
 
-             
-StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-  stream: FirebaseAuth.instance.currentUser == null
-      ? null
-      : FirebaseFirestore.instance
-          .collection('pets')
-          .where(
-            'ownerId',
-            isEqualTo: FirebaseAuth.instance.currentUser!.uid,
-          )
-          .snapshots(),
-  builder: (context, snapshot) {
-    if (FirebaseAuth.instance.currentUser == null) {
-      return const Center(
-        child: Text('Please log in to view your pets.'),
-      );
-    }
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseAuth.instance.currentUser == null
+                    ? null
+                    : FirebaseFirestore.instance
+                          .collection('pets')
+                          .where(
+                            'ownerId',
+                            isEqualTo: FirebaseAuth.instance.currentUser!.uid,
+                          )
+                          .snapshots(),
+                builder: (context, snapshot) {
+                  if (FirebaseAuth.instance.currentUser == null) {
+                    return const Center(
+                      child: Text('Please log in to view your pets.'),
+                    );
+                  }
 
-    if (snapshot.hasError) {
-      return const Center(
-        child: Text('Unable to load pets. Please try again.'),
-      );
-    }
+                  if (snapshot.hasError) {
+                    return const Center(
+                      child: Text('Unable to load pets. Please try again.'),
+                    );
+                  }
 
-    if (!snapshot.hasData) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
-    }
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
 
-    final pets = snapshot.data!.docs;
+                  final pets = snapshot.data!.docs;
 
-    if (pets.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 30),
-          child: Text('No pets yet. Add your first pet! 🐾'),
-        ),
-      );
-    }
+                  if (pets.isEmpty) {
+                    return const Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 30),
+                        child: Text('No pets yet. Add your first pet! 🐾'),
+                      ),
+                    );
+                  }
 
-    return Column(
-      children: pets.map((pet) {
-        final data = pet.data();
+                  return Column(
+                    children: pets.map((pet) {
+                      final data = pet.data();
 
-        final name = (data['name'] ?? '').toString();
-        final species = (data['species'] ?? '').toString();
-        final breed = (data['breed'] ?? '').toString();
+                      final name = (data['name'] ?? '').toString();
+                      final species = (data['species'] ?? '').toString();
+                      final breed = (data['breed'] ?? '').toString();
+                      final photoUrl = petPhotoUrl(
+                        (data['photoUrl'] ?? '').toString(),
+                      );
 
-        final dobText = (data['dateOfBirth'] ?? '').toString();
-        String age = 'Age not specified';
+                      final dobText = (data['dateOfBirth'] ?? '').toString();
+                      String age = 'Age not specified';
 
-        final parts = dobText.split('/');
-        if (parts.length == 3) {
-          final day = int.tryParse(parts[0]);
-          final month = int.tryParse(parts[1]);
-          final year = int.tryParse(parts[2]);
+                      final parts = dobText.split('/');
+                      if (parts.length == 3) {
+                        final day = int.tryParse(parts[0]);
+                        final month = int.tryParse(parts[1]);
+                        final year = int.tryParse(parts[2]);
 
-          if (day != null && month != null && year != null) {
-            final dob = DateTime(year, month, day);
-            final now = DateTime.now();
+                        if (day != null && month != null && year != null) {
+                          final dob = DateTime(year, month, day);
+                          final now = DateTime.now();
 
-            if (!dob.isAfter(now) &&
-                dob.day == day &&
-                dob.month == month &&
-                dob.year == year) {
-              var years = now.year - dob.year;
-              if (now.month < dob.month ||
-                  (now.month == dob.month && now.day < dob.day)) {
-                years--;
-              }
-              age = years == 1
-                  ? '1 year old'
-                  : '$years years old';
-            }
-          }
-        }
+                          if (!dob.isAfter(now) &&
+                              dob.day == day &&
+                              dob.month == month &&
+                              dob.year == year) {
+                            var years = now.year - dob.year;
+                            if (now.month < dob.month ||
+                                (now.month == dob.month && now.day < dob.day)) {
+                              years--;
+                            }
+                            age = years == 1
+                                ? '1 year old'
+                                : '$years years old';
+                          }
+                        }
+                      }
 
-        final isCat = species == 'Cat';
+                      final isCat = species == 'Cat';
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: _PetCard(
-            name: name,
-            type: species,
-            breed: breed,
-            age: age,
-            icon: Icons.pets,
-            color: isCat
-                ? const Color(0xFF6C63FF)
-                : green,
-            backgroundColor: isCat
-                ? const Color(0xFFF4F2FF)
-                : lightGreen,
-            onTap: () {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => PetProfileScreen(
-        petId: pet.id,
-      ),
-    ),
-  );
-},
-          ),
-        );
-      }).toList(),
-    );
-  },
-),
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: _PetCard(
+                          name: name,
+                          type: species,
+                          breed: breed,
+                          age: age,
+                          photoUrl: photoUrl,
+                          color: isCat ? PawLinkStyle.plum : green,
+                          backgroundColor: isCat
+                              ? PawLinkStyle.lavender
+                              : lightGreen,
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    PetProfileScreen(petId: pet.id),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
 
-const SizedBox(height: 25),
-
+              const SizedBox(height: 25),
 
               // ADD PET
               SizedBox(
@@ -200,30 +195,30 @@ const SizedBox(height: 25),
                     ),
                   ),
                   style: OutlinedButton.styleFrom(
-                    side: const BorderSide(
-                      color: green,
-                      width: 1.5,
-                    ),
+                    side: const BorderSide(color: green, width: 1.5),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                 ),
               ),
+
             ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
+}
+
 
 class _PetCard extends StatelessWidget {
   final String name;
   final String type;
   final String breed;
   final String age;
-  final IconData icon;
+  final String photoUrl;
   final Color color;
   final Color backgroundColor;
   final VoidCallback onTap;
@@ -233,7 +228,7 @@ class _PetCard extends StatelessWidget {
     required this.type,
     required this.breed,
     required this.age,
-    required this.icon,
+    required this.photoUrl,
     required this.color,
     required this.backgroundColor,
     required this.onTap,
@@ -243,15 +238,13 @@ class _PetCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: PawLinkStyle.cardRadius,
       child: Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: Colors.grey.shade200,
-          ),
+          borderRadius: PawLinkStyle.cardRadius,
+          border: Border.all(color: PawLinkStyle.outline),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.04),
@@ -262,18 +255,12 @@ class _PetCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: backgroundColor,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                icon,
-                color: color,
-                size: 34,
-              ),
+            PetPortrait(
+              photoUrl: photoUrl,
+              size: 72,
+              background: backgroundColor,
+              iconColor: color,
+              iconSize: 34,
             ),
 
             const SizedBox(width: 18),
@@ -284,35 +271,23 @@ class _PetCard extends StatelessWidget {
                 children: [
                   Text(
                     name,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: PawLinkStyle.title,
                   ),
                   const SizedBox(height: 5),
                   Text(
                     '$type • $breed',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey.shade600,
-                    ),
+                    style: PawLinkStyle.appDetail,
                   ),
                   const SizedBox(height: 5),
                   Text(
                     age,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade500,
-                    ),
+                    style: PawLinkStyle.appDetail,
                   ),
                 ],
               ),
             ),
 
-            const Icon(
-              Icons.chevron_right,
-              color: Colors.grey,
-            ),
+            const Icon(Icons.chevron_right, color: PawLinkStyle.secondaryText),
           ],
         ),
       ),

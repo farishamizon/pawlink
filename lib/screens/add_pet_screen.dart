@@ -1,17 +1,35 @@
+import '../theme/pawlink_style.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import '../firebase_environment.dart';
+import 'pet_portrait.dart';
+
+String _versionPhotoUrl(String url) {
+  final uri = Uri.parse(url);
+  return uri.replace(queryParameters: {
+    ...uri.queryParameters,
+    'v': DateTime.now().microsecondsSinceEpoch.toString(),
+  }).toString();
+}
 
 class AddPetScreen extends StatefulWidget {
-  const AddPetScreen({super.key});
+  final String? petId;
 
+  const AddPetScreen({super.key, this.petId});
+
+  bool get isEditMode => petId != null;
   @override
   State<AddPetScreen> createState() => _AddPetScreenState();
 }
 
 class _AddPetScreenState extends State<AddPetScreen> {
-  static const pawGreen = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const pawGreen = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.mist;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -26,6 +44,21 @@ class _AddPetScreenState extends State<AddPetScreen> {
   String? selectedGender;
   bool isSaving = false;
 
+  DocumentReference<Map<String, dynamic>>? pendingPetRef;
+
+  Uint8List? selectedPhotoBytes;
+  String? existingPhotoUrl;
+  final ImagePicker _imagePicker = ImagePicker();
+
+  @override
+  void initState() {
+    super.initState();
+
+    if (widget.isEditMode) {
+      loadPetData();
+    }
+  }
+
   @override
   void dispose() {
     nameController.dispose();
@@ -35,6 +68,54 @@ class _AddPetScreenState extends State<AddPetScreen> {
     microchipController.dispose();
     aboutController.dispose();
     super.dispose();
+  }
+
+  Future<void> loadPetData() async {
+    if (widget.petId == null) return;
+
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        throw Exception('Please log in first.');
+      }
+
+      final doc = await FirebaseFirestore.instance
+          .collection('pets')
+          .doc(widget.petId)
+          .get();
+
+      if (!doc.exists) {
+        throw Exception('Pet not found.');
+      }
+
+      final data = doc.data()!;
+
+      if (data['ownerId'] != user.uid) {
+        throw Exception('You are not allowed to edit this pet.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        nameController.text = (data['name'] ?? '').toString();
+        existingPhotoUrl = petPhotoUrl((data['photoUrl'] ?? '').toString());
+        breedController.text = (data['breed'] ?? '').toString();
+        dobController.text = (data['dateOfBirth'] ?? '').toString();
+        weightController.text = data['weightKg'] == null
+            ? ''
+            : data['weightKg'].toString();
+        microchipController.text = (data['microchipId'] ?? '').toString();
+        aboutController.text = (data['description'] ?? '').toString();
+
+        selectedSpecies = data['species'] as String?;
+        selectedGender = data['gender'] as String?;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Failed to load pet: $e')));
+    }
   }
 
   Future<void> _selectDate() async {
@@ -55,10 +136,145 @@ class _AddPetScreenState extends State<AddPetScreen> {
     }
   }
 
+  Future<void> pickPetPhoto() async {
+    try {
+      final XFile? photo = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 1200,
+      );
 
-Future<void> savePet() async {
+      if (photo == null) return;
+
+      final bytes = await photo.readAsBytes();
+
+      if (bytes.length > 5 * 1024 * 1024) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo must be smaller than 5 MB.')),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        selectedPhotoBytes = bytes;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Failed to select photo: $e')));
+    }
+  }
+
+  Future<void> savePet() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (isSaving) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Please log in first.')));
+      return;
+    }
+
+    final weightText = weightController.text.trim();
+    final weight = weightText.isEmpty ? null : double.tryParse(weightText);
+
+    if (weightText.isNotEmpty && (weight == null || weight <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid weight.')),
+      );
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    try {
+      // STEP 1: Create pet document only once.
+      if (pendingPetRef == null) {
+        final petRef = FirebaseFirestore.instance.collection('pets').doc();
+
+        await petRef.set({
+          'ownerId': user.uid,
+          'name': nameController.text.trim(),
+          'species': selectedSpecies,
+          'breed': breedController.text.trim(),
+          'gender': selectedGender,
+          'dateOfBirth': dobController.text.trim(),
+          'weightKg': weight,
+          'microchipId': microchipController.text.trim(),
+          'description': aboutController.text.trim(),
+          'lostMode': false,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+
+        pendingPetRef = petRef;
+      }
+
+      // STEP 2: Upload selected photo, if any.
+      if (selectedPhotoBytes != null) {
+        final storageRef = FirebaseStorage.instance
+            .ref()
+            .child('pet_photos')
+            .child(pendingPetRef!.id)
+            .child('profile.jpg');
+
+        await storageRef.putData(
+          selectedPhotoBytes!,
+          SettableMetadata(contentType: 'image/jpeg'),
+        );
+
+        // STEP 3: Save photo URL in private pet profile.
+        final photoUrl = _versionPhotoUrl(await storageRef.getDownloadURL());
+
+        await pendingPetRef!.update({'photoUrl': photoUrl});
+      }
+
+      // STEP 4: Automatically create secure QR identity.
+final functions = FirebaseFunctions.instanceFor(
+  region: 'asia-southeast1',
+);
+
+final result = await functions
+    .httpsCallable('ensurePetQRIdentity')
+    .call({
+      'petId': pendingPetRef!.id,
+    });
+
+if (result.data is! Map ||
+    result.data['success'] != true) {
+  throw Exception('Unable to prepare pet QR identity.');
+}
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Pet added successfully!')));
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to save pet or photo: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+
+Future<void> updatePet() async {
   if (!_formKey.currentState!.validate()) return;
-  if (isSaving) return;
+  if (isSaving || widget.petId == null) return;
 
   final user = FirebaseAuth.instance.currentUser;
 
@@ -84,8 +300,37 @@ Future<void> savePet() async {
   setState(() => isSaving = true);
 
   try {
-    await FirebaseFirestore.instance.collection('pets').add({
-      'ownerId': user.uid,
+    final petRef = FirebaseFirestore.instance
+        .collection('pets')
+        .doc(widget.petId);
+
+    // Verify ownership before updating.
+    final petDoc = await petRef.get();
+
+    if (!petDoc.exists || petDoc.data()?['ownerId'] != user.uid) {
+      throw Exception('Pet not found or access denied.');
+    }
+
+    String? newPhotoUrl;
+
+    // Upload a replacement photo only when selected.
+    if (selectedPhotoBytes != null) {
+      final storageRef = FirebaseStorage.instance
+          .ref()
+          .child('pet_photos')
+          .child(widget.petId!)
+          .child('profile.jpg');
+
+      await storageRef.putData(
+        selectedPhotoBytes!,
+        SettableMetadata(contentType: 'image/jpeg'),
+      );
+
+      newPhotoUrl = _versionPhotoUrl(await storageRef.getDownloadURL());
+    }
+
+    // Update editable fields only.
+    final updates = <String, dynamic>{
       'name': nameController.text.trim(),
       'species': selectedSpecies,
       'breed': breedController.text.trim(),
@@ -94,16 +339,18 @@ Future<void> savePet() async {
       'weightKg': weight,
       'microchipId': microchipController.text.trim(),
       'description': aboutController.text.trim(),
-      'lostMode': false,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    };
+
+    if (newPhotoUrl != null) {
+      updates['photoUrl'] = newPhotoUrl;
+    }
+
+    await petRef.update(updates);
 
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Pet added successfully!'),
-      ),
+      const SnackBar(content: Text('Pet profile updated successfully!')),
     );
 
     Navigator.pop(context, true);
@@ -111,7 +358,7 @@ Future<void> savePet() async {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Failed to save pet: $e')),
+      SnackBar(content: Text('Failed to update pet: $e')),
     );
   } finally {
     if (mounted) {
@@ -124,22 +371,19 @@ Future<void> savePet() async {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.mist,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new,
-            color: pawGreen,
-          ),
+          icon: const Icon(Icons.arrow_back_ios_new, color: pawGreen),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Add New Pet',
+        title: Text(
+          widget.isEditMode ? 'Edit Pet Profile' : 'Add New Pet',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -148,72 +392,86 @@ Future<void> savePet() async {
       body: SafeArea(
         child: Form(
           key: _formKey,
-          child: SingleChildScrollView(
+          child: PawLinkScrollBody(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 35),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // PET PHOTO
                 Center(
-                  child: Column(
-                    children: [
-                      Stack(
-                        children: [
-                          Container(
-                            width: 115,
-                            height: 115,
-                            decoration: const BoxDecoration(
-                              color: lightGreen,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.pets,
-                              size: 52,
-                              color: pawGreen,
-                            ),
-                          ),
-                          Positioned(
-                            right: 2,
-                            bottom: 2,
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: pawGreen,
+                  child: InkWell(
+                    onTap: isSaving ? null : pickPetPhoto,
+                    borderRadius: BorderRadius.circular(70),
+                    child: Column(
+                      children: [
+                        Stack(
+                          children: [
+                            Container(
+                              width: 115,
+                              height: 115,
+                              decoration: const BoxDecoration(
+                                color: lightGreen,
                                 shape: BoxShape.circle,
-                                border: Border.all(
+                              ),
+                              clipBehavior: Clip.antiAlias,
+
+child: selectedPhotoBytes != null
+    ? Image.memory(
+        selectedPhotoBytes!,
+        fit: BoxFit.cover,
+      )
+    : PetPortrait(
+        photoUrl: existingPhotoUrl ?? '',
+        size: 115,
+        background: Colors.transparent,
+        iconColor: pawGreen,
+        iconSize: 52,
+      ),
+
+                            ),
+                            Positioned(
+                              right: 2,
+                              bottom: 2,
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: pawGreen,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 3,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.camera_alt_outlined,
                                   color: Colors.white,
-                                  width: 3,
+                                  size: 18,
                                 ),
                               ),
-                              child: const Icon(
-                                Icons.camera_alt_outlined,
-                                color: Colors.white,
-                                size: 18,
-                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Add Pet Photo',
-                        style: TextStyle(
-                          color: pawGreen,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
+                          ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 10),
+                        Text(
+                         selectedPhotoBytes != null ||
+        (existingPhotoUrl != null && existingPhotoUrl!.isNotEmpty)
+    ? 'Change Pet Photo'
+    : 'Add Pet Photo',
+                          style: const TextStyle(
+                            color: pawGreen,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 
                 const SizedBox(height: 28),
 
-                const _SectionTitle(
-                  icon: Icons.pets,
-                  title: 'Pet Information',
-                ),
+                const _SectionTitle(icon: Icons.pets, title: 'Pet Information'),
 
                 const SizedBox(height: 16),
 
@@ -240,18 +498,9 @@ Future<void> savePet() async {
                     icon: Icons.category_outlined,
                   ),
                   items: const [
-                    DropdownMenuItem(
-                      value: 'Dog',
-                      child: Text('Dog'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'Cat',
-                      child: Text('Cat'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'Other',
-                      child: Text('Other'),
-                    ),
+                    DropdownMenuItem(value: 'Dog', child: Text('Dog')),
+                    DropdownMenuItem(value: 'Cat', child: Text('Cat')),
+                    DropdownMenuItem(value: 'Other', child: Text('Other')),
                   ],
                   onChanged: (value) {
                     setState(() {
@@ -291,14 +540,8 @@ Future<void> savePet() async {
                     icon: Icons.wc_outlined,
                   ),
                   items: const [
-                    DropdownMenuItem(
-                      value: 'Male',
-                      child: Text('Male'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'Female',
-                      child: Text('Female'),
-                    ),
+                    DropdownMenuItem(value: 'Male', child: Text('Male')),
+                    DropdownMenuItem(value: 'Female', child: Text('Female')),
                   ],
                   onChanged: (value) {
                     setState(() {
@@ -320,16 +563,17 @@ Future<void> savePet() async {
                   controller: dobController,
                   readOnly: true,
                   onTap: _selectDate,
-                  decoration: _inputDecoration(
-                    hint: 'Select date of birth',
-                    icon: Icons.calendar_month_outlined,
-                  ).copyWith(
-                    suffixIcon: const Icon(
-                      Icons.calendar_today_outlined,
-                      color: pawGreen,
-                      size: 19,
-                    ),
-                  ),
+                  decoration:
+                      _inputDecoration(
+                        hint: 'Select date of birth',
+                        icon: Icons.calendar_month_outlined,
+                      ).copyWith(
+                        suffixIcon: const Icon(
+                          Icons.calendar_today_outlined,
+                          color: pawGreen,
+                          size: 19,
+                        ),
+                      ),
                 ),
 
                 const SizedBox(height: 16),
@@ -339,8 +583,9 @@ Future<void> savePet() async {
                   controller: weightController,
                   hint: 'e.g. 24.5',
                   icon: Icons.monitor_weight_outlined,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                 ),
 
                 const SizedBox(height: 28),
@@ -364,10 +609,7 @@ Future<void> savePet() async {
 
                 Text(
                   'Leave this blank if your pet does not have a microchip.',
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: PawLinkStyle.secondaryText, fontSize: 12),
                 ),
 
                 const SizedBox(height: 28),
@@ -385,12 +627,9 @@ Future<void> savePet() async {
                   maxLines: 4,
                   maxLength: 250,
                   decoration: _inputDecoration(
-                    hint:
-                        'Tell us about your pet\'s personality, habits, or important information...',
+                    hint: 'Tell us about your pet\'s personality, habits, or important information...',
                     icon: Icons.edit_note_outlined,
-                  ).copyWith(
-                    alignLabelWithHint: true,
-                  ),
+                  ).copyWith(alignLabelWithHint: true),
                 ),
 
                 const SizedBox(height: 25),
@@ -399,13 +638,18 @@ Future<void> savePet() async {
                   width: double.infinity,
                   height: 55,
                   child: ElevatedButton.icon(
-                    onPressed: isSaving ? null : savePet,
-                    icon: const Icon(
-                      Icons.add,
-                      color: Colors.white,
-                    ),
+                    onPressed: isSaving
+    ? null
+    : widget.isEditMode
+        ? updatePet
+        : savePet,
+                    icon: const Icon(Icons.add, color: Colors.white),
                     label: Text(
-  isSaving ? 'Saving...' : 'Add Pet',
+                      isSaving
+                          ? 'Saving...'
+                          : widget.isEditMode
+                          ? 'Save Changes'
+                          : 'Add Pet',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 16,
@@ -416,7 +660,7 @@ Future<void> savePet() async {
                       backgroundColor: pawGreen,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(15),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                     ),
                   ),
@@ -431,16 +675,13 @@ Future<void> savePet() async {
 
   Widget _label(String text) {
     return Padding(
-      padding: const EdgeInsets.only(
-        left: 2,
-        bottom: 7,
-      ),
+      padding: const EdgeInsets.only(left: 2, bottom: 7),
       child: Text(
         text,
         style: const TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF333333),
+          color: PawLinkStyle.primaryText,
         ),
       ),
     );
@@ -457,10 +698,7 @@ Future<void> savePet() async {
       controller: controller,
       keyboardType: keyboardType,
       validator: validator,
-      decoration: _inputDecoration(
-        hint: hint,
-        icon: icon,
-      ),
+      decoration: _inputDecoration(hint: hint, icon: icon),
     );
   }
 
@@ -470,46 +708,26 @@ Future<void> savePet() async {
   }) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: TextStyle(
-        color: Colors.grey.shade400,
-        fontSize: 13,
-      ),
-      prefixIcon: Icon(
-        icon,
-        color: pawGreen,
-        size: 20,
-      ),
+      hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+      prefixIcon: Icon(icon, color: pawGreen, size: 20),
       filled: true,
-      fillColor: const Color(0xFFFAFAFA),
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 16,
-      ),
+      fillColor: PawLinkStyle.ivory,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(
-          color: Colors.grey.shade200,
-        ),
+        borderRadius: PawLinkStyle.cardRadius,
+        borderSide: BorderSide(color: PawLinkStyle.outline),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: pawGreen,
-          width: 1.5,
-        ),
+        borderRadius: PawLinkStyle.cardRadius,
+        borderSide: const BorderSide(color: pawGreen, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: Colors.redAccent,
-        ),
+        borderRadius: PawLinkStyle.cardRadius,
+        borderSide: const BorderSide(color: Colors.redAccent),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(
-          color: Colors.redAccent,
-          width: 1.5,
-        ),
+        borderRadius: PawLinkStyle.cardRadius,
+        borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
       ),
     );
   }
@@ -519,10 +737,7 @@ class _SectionTitle extends StatelessWidget {
   final IconData icon;
   final String title;
 
-  const _SectionTitle({
-    required this.icon,
-    required this.title,
-  });
+  const _SectionTitle({required this.icon, required this.title});
 
   @override
   Widget build(BuildContext context) {
@@ -532,14 +747,10 @@ class _SectionTitle extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: const Color(0xFFF0FAF4),
+            color: PawLinkStyle.mist,
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(
-            icon,
-            size: 18,
-            color: const Color(0xFF0F9D58),
-          ),
+          child: Icon(icon, size: 18, color: PawLinkStyle.midnight),
         ),
         const SizedBox(width: 10),
         Text(
@@ -547,7 +758,7 @@ class _SectionTitle extends StatelessWidget {
           style: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
           ),
         ),
       ],
