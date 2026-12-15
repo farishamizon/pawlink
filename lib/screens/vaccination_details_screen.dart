@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,15 +8,17 @@ import 'package:firebase_auth/firebase_auth.dart';
 class VaccinationDetailsScreen extends StatelessWidget {
   final String petId;
   final String vaccinationId;
+  final bool schedulingOnly;
 
   const VaccinationDetailsScreen({
     super.key,
     required this.petId,
     required this.vaccinationId,
+    this.schedulingOnly = false,
   });
 
-  static const green = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const green = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.blue;
 
   DocumentReference<Map<String, dynamic>> get vaccinationRef =>
       FirebaseFirestore.instance
@@ -66,7 +69,7 @@ class VaccinationDetailsScreen extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    color: Colors.grey,
+                    color: PawLinkStyle.secondaryText,
                     fontSize: 12,
                   ),
                 ),
@@ -260,7 +263,7 @@ Future<void> deleteVaccination(BuildContext context) async {
         content: Text(
           'Vaccination and linked reminders deleted successfully!',
         ),
-        backgroundColor: Color(0xFF0F9D58),
+        backgroundColor: PawLinkStyle.midnight,
       ),
     );
   } on FirebaseException catch (e) {
@@ -295,9 +298,9 @@ Future<void> deleteVaccination(BuildContext context) async {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.blue,
         centerTitle: true,
         leading: IconButton(
           icon: const Icon(
@@ -309,7 +312,7 @@ Future<void> deleteVaccination(BuildContext context) async {
         title: const Text(
           'Vaccination Details',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -343,6 +346,7 @@ Future<void> deleteVaccination(BuildContext context) async {
 
           final clinic =
               (record['clinic'] ?? '').toString();
+          final notes = (record['notes'] ?? '').toString();
 
           final vaccinationDate =
               formatDate(record['vaccinationDate']);
@@ -369,7 +373,7 @@ Future<void> deleteVaccination(BuildContext context) async {
 
           if (isCompleted) {
             status = 'Completed';
-            statusColor = green;
+            statusColor = PawLinkStyle.success;
           } else if (scheduledDate == null) {
             status = 'Not Scheduled';
             statusColor = Colors.grey;
@@ -384,7 +388,7 @@ Future<void> deleteVaccination(BuildContext context) async {
             statusColor = Colors.orange;
           }
 
-          return SingleChildScrollView(
+          return PawLinkScrollBody(
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -395,7 +399,7 @@ Future<void> deleteVaccination(BuildContext context) async {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: lightGreen,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                   child: Column(
                     children: [
@@ -421,7 +425,7 @@ Future<void> deleteVaccination(BuildContext context) async {
                         ),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: PawLinkStyle.cardRadius,
                         ),
                         child: Text(
                           status,
@@ -446,7 +450,7 @@ Future<void> deleteVaccination(BuildContext context) async {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(17),
                     border: Border.all(
-                      color: Colors.grey.shade200,
+                      color: PawLinkStyle.outline,
                     ),
                   ),
                   child: Column(
@@ -484,12 +488,20 @@ Future<void> deleteVaccination(BuildContext context) async {
                         label: 'Next Due Date',
                         value: nextDueDate,
                       ),
+                      if (notes.isNotEmpty) ...[
+                        const Divider(),
+                        detailRow(
+                          icon: Icons.notes_outlined,
+                          label: 'Medical Notes',
+                          value: notes,
+                        ),
+                      ],
                     ],
                   ),
                 ),
 
                 // MARK COMPLETED
-                if (!isCompleted) ...[
+                if (!isCompleted && !schedulingOnly) ...[
                   const SizedBox(height: 22),
                   SizedBox(
                     width: double.infinity,

@@ -1,0 +1,81 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    match /pet_photos/{petId}/profile.jpg {
+
+      function isPetOwner() {
+        return request.auth != null
+          && firestore.exists(
+            /databases/(default)/documents/pets/$(petId)
+          )
+          && firestore.get(
+            /databases/(default)/documents/pets/$(petId)
+          ).data.ownerId == request.auth.uid;
+      }
+
+      // Public identification photos can be viewed.
+      allow get: if true;
+
+      // Only the pet owner can upload or replace photos.
+      allow create, update: if isPetOwner()
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+
+      // Only the pet owner can delete photos.
+      allow delete: if isPetOwner();
+    }
+
+    match /diary_photos/{petId}/{noteId}/{photoId} {
+      function ownsActivePet() {
+        let pet = firestore.get(/databases/(default)/documents/pets/$(petId));
+        return request.auth != null
+          && pet.data.ownerId == request.auth.uid
+          && pet.data.get('deletionStatus', '') != 'deleting';
+      }
+
+      function diaryEntry() {
+        return firestore.get(
+          /databases/(default)/documents/pets/$(petId)/medicalNotes/$(noteId)
+        ).data;
+      }
+
+      function photoPath() {
+        return 'diary_photos/' + petId + '/' + noteId + '/' + photoId;
+      }
+
+      function isDiary(entry) {
+        return entry.get('entryKind', 'diary') == 'diary';
+      }
+
+      function published() {
+        let entry = diaryEntry();
+        return isDiary(entry) && !entry.get('photoDeleting', false)
+          && photoPath() in entry.get('photoPaths', []);
+      }
+
+      function reserved() {
+        let entry = diaryEntry();
+        let paths = entry.get('pendingPhotoPaths', []);
+        return isDiary(entry) && !entry.get('photoDeleting', false)
+          && paths.size() <= 3 && photoPath() in paths;
+      }
+
+      allow get: if ownsActivePet() && published();
+      allow create, update: if ownsActivePet() && reserved()
+        && photoId.matches('^[A-Za-z0-9]{20}[.](jpg|png|webp)$')
+        && request.resource.size > 0
+        && request.resource.size < 5 * 1024 * 1024
+        && ((photoId.matches('.*[.]jpg$') && request.resource.contentType == 'image/jpeg')
+          || (photoId.matches('.*[.]png$') && request.resource.contentType == 'image/png')
+          || (photoId.matches('.*[.]webp$') && request.resource.contentType == 'image/webp'));
+      allow delete: if ownsActivePet();
+    }
+
+    // Deny access to every other Storage path.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

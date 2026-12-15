@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -13,8 +14,7 @@ class LostPetModeScreen extends StatefulWidget {
 }
 
 class _LostPetModeScreenState extends State<LostPetModeScreen> {
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0F9F3);
+  static const Color green = PawLinkStyle.midnight;
 
   final FirebaseFirestore firestore = FirebaseFirestore.instance;
   final FirebaseFunctions functions =
@@ -151,9 +151,9 @@ bool isDeactivating = false;
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.coral,
         centerTitle: true,
         title: const Text(
           'Lost Pet Mode',
@@ -203,7 +203,7 @@ bool isDeactivating = false;
           final petName = (petData['name'] ?? 'Your pet').toString();
           final isLost = petData['lostMode'] == true;
 
-          return SingleChildScrollView(
+          return PawLinkScrollBody(
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,8 +212,8 @@ bool isDeactivating = false;
                   width: double.infinity,
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFF1F2),
-                    borderRadius: BorderRadius.circular(18),
+                    color: PawLinkStyle.coral,
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                   child: const Row(
                     children: [
@@ -239,7 +239,7 @@ bool isDeactivating = false;
                               'Activate Lost Pet Mode when your pet goes missing.',
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Colors.black54,
+                                color: PawLinkStyle.secondaryText,
                               ),
                             ),
                           ],
@@ -269,7 +269,7 @@ bool isDeactivating = false;
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                   ),
                   items: pets.map((pet) {
@@ -305,9 +305,9 @@ bool isDeactivating = false;
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: isLost
-                        ? const Color(0xFFFFF1F2)
-                        : lightGreen,
-                    borderRadius: BorderRadius.circular(16),
+                        ? PawLinkStyle.coral
+                        : PawLinkStyle.successSurface,
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                   child: Row(
                     children: [
@@ -315,7 +315,7 @@ bool isDeactivating = false;
                         isLost
                             ? Icons.warning_amber_rounded
                             : Icons.check_circle_outline,
-                        color: isLost ? Colors.red : green,
+                        color: isLost ? PawLinkStyle.warning : PawLinkStyle.success,
                         size: 34,
                       ),
                       const SizedBox(width: 14),
@@ -337,7 +337,7 @@ bool isDeactivating = false;
                                   : '$petName is currently marked as safe.',
                               style: const TextStyle(
                                 fontSize: 12,
-                                color: Colors.black54,
+                                color: PawLinkStyle.secondaryText,
                               ),
                             ),
                           ],
@@ -364,7 +364,7 @@ bool isDeactivating = false;
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: PawLinkStyle.cardRadius,
                     border: Border.all(color: Colors.black12),
                   ),
                   child: Column(
@@ -393,7 +393,7 @@ bool isDeactivating = false;
                             : 'Public QR scans display basic pet information. Activating Lost Pet Mode requires email verification.',
                         style: const TextStyle(
                           fontSize: 13,
-                          color: Colors.black54,
+                          color: PawLinkStyle.secondaryText,
                           height: 1.5,
                         ),
                       ),
@@ -447,12 +447,12 @@ bool isDeactivating = false;
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: isLost
-    ? const Color(0xFFE74C5B)
+    ? PawLinkStyle.warning
     : green,
 disabledBackgroundColor: Colors.grey,
                       padding: const EdgeInsets.symmetric(vertical: 17),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                     ),
                   ),
@@ -466,7 +466,7 @@ disabledBackgroundColor: Colors.grey,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey,
+                      color: PawLinkStyle.secondaryText,
                     ),
                   ),
                 ),

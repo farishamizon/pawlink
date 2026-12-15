@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "115297601519-ksnl1jhmg5usfc7mdonvat5bm8di9qp9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "my.pawlink.app",
+            "certificate_hash": "112a600e9dc9661c925784b20e1ebff423223bc6"
+          }
+        },
+        {
           "client_id": "115297601519-vdg3tbitd8fod09h2h6ar844peooe3j0.apps.googleusercontent.com",
           "client_type": 3
         }

@@ -1,9 +1,17 @@
+import '../theme/pawlink_style.dart';
+import 'dart:async';
+
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../services/care_history_store.dart';
+import '../services/reminder_timing.dart';
 import 'add_reminder_screen.dart';
+import 'appointment_details_screen.dart';
+import 'care_history_form.dart';
+import 'vaccination_details_screen.dart';
 
 class RemindersScreen extends StatefulWidget {
   const RemindersScreen({super.key});
@@ -13,16 +21,34 @@ class RemindersScreen extends StatefulWidget {
 }
 
 class _RemindersScreenState extends State<RemindersScreen> {
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0FAF4);
+  static const Color green = PawLinkStyle.midnight;
+  static const Color lightGreen = PawLinkStyle.apricot;
 
   int selectedFilter = 0;
   bool isProcessing = false;
 
   final List<String> filters = [
     'Upcoming',
+    'Overdue',
     'Completed',
+    'Cancelled',
   ];
+
+  late final Timer _dueClock;
+
+  @override
+  void initState() {
+    super.initState();
+    _dueClock = Timer.periodic(const Duration(minutes: 1), (_) {
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _dueClock.cancel();
+    super.dispose();
+  }
 
   String _formatDate(DateTime date) {
     const months = [
@@ -46,14 +72,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
     if (completed) return 'Completed';
 
     final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final dueDate = DateTime(
-      reminderDate.year,
-      reminderDate.month,
-      reminderDate.day,
-    );
-
-    final days = dueDate.difference(today).inDays;
+    final days = reminderCalendarDaysUntil(reminderDate, now);
 
     if (reminderDate.isBefore(now)) return 'Overdue';
     if (days == 0) return 'Today';
@@ -124,236 +143,103 @@ class _RemindersScreenState extends State<RemindersScreen> {
     required Map<String, dynamic> reminderData,
   }) async {
     if (isProcessing) return;
-
-    final newStatus =
-        currentStatus == 'completed' ? 'upcoming' : 'completed';
-
-    final isScheduledVaccination =
-        reminderData['sourceType'] == 'vaccination' &&
-        reminderData['sourceSlot'] == 'scheduled' &&
-        reminderData['sourceId'] is String &&
-        reminderData['petId'] is String;
-
-
-final isLinkedAppointment =
-    reminderData['sourceType'] == 'appointment' &&
-    reminderData['sourceId'] is String &&
-    reminderData['petId'] is String;
-
-
-    DateTime? actualDate;
-
-    if (isScheduledVaccination && newStatus == 'completed') {
-      final today = DateUtils.dateOnly(DateTime.now());
-
-      actualDate = await showDatePicker(
+    final complete = currentStatus != 'completed';
+    setState(() => isProcessing = true);
+    try {
+      final confirmed = await showDialog<bool>(
         context: context,
-        initialDate: today,
-        firstDate: DateTime(2000),
-        lastDate: today,
-        helpText: 'Select Actual Vaccination Date',
-        confirmText: 'Confirm',
-        cancelText: 'Cancel',
-      );
-
-      if (actualDate == null || !mounted) return;
-    }
-
-    if (!mounted) return;
-
-    final actionText = newStatus == 'completed'
-        ? 'Mark as Completed'
-        : 'Mark as Upcoming';
-
-    final String confirmationMessage;
-
-
-if (isScheduledVaccination) {
-  confirmationMessage = newStatus == 'completed'
-      ? 'Confirm that this vaccination was administered '
-          'on the selected date? The vaccination record '
-          'in Health Records will also be updated.'
-      : 'Undo this vaccination completion? '
-          'The vaccination record in Health Records '
-          'will return to Scheduled.';
-} else if (isLinkedAppointment) {
-  confirmationMessage = newStatus == 'completed'
-      ? 'Mark this appointment as completed? '
-          'The appointment in Health Records will also be updated.'
-      : 'Move this appointment back to Scheduled? '
-          'The appointment in Health Records will also be updated.';
-} else {
-  confirmationMessage = newStatus == 'completed'
-      ? 'Are you sure you want to mark this reminder as completed?'
-      : 'Move this reminder back to Upcoming?';
-}
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(actionText),
-          content: Text(confirmationMessage),
+        builder: (dialogContext) => AlertDialog(
+          title: Text(complete ? 'Complete reminder?' : 'Reopen reminder?'),
+          content: const Text('This changes the reminder status only.'),
           actions: [
             TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, false),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, true),
-              child: const Text(
-                'Confirm',
-                style: TextStyle(color: green),
-              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(complete ? 'Complete' : 'Reopen'),
             ),
           ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await CareHistoryStore(FirebaseFirestore.instance)
+          .setReminderCompleted(reminderId, complete);
+      if (!mounted) return;
+      _showMessage(complete ? 'Reminder completed.' : 'Reminder reopened.');
+
+      if (complete && CareHistoryKind.fromReminder(reminderData['type']) != null &&
+          reminderData['petId'] is String) {
+        final addHistory = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Add to Health Records?'),
+            content: const Text(
+              'Confirm the medical event in a prefilled form, or skip to keep only the reminder completed.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Skip'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Add to Health Records'),
+              ),
+            ],
+          ),
         );
-      },
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      isProcessing = true;
-    });
-
-    try {
-      final db = FirebaseFirestore.instance;
-
-      final reminderRef =
-          db.collection('reminders').doc(reminderId);
-
-      if (isScheduledVaccination) {
-        final petId = reminderData['petId'] as String;
-        final vaccinationId =
-            reminderData['sourceId'] as String;
-
-        final vaccinationRef = db
-            .collection('pets')
-            .doc(petId)
-            .collection('vaccinations')
-            .doc(vaccinationId);
-
-        final vaccinationSnapshot =
-            await vaccinationRef.get();
-
-        if (!vaccinationSnapshot.exists) {
-          throw StateError(
-            'Linked vaccination record no longer exists.',
-          );
+        if (mounted && addHistory == true) {
+          await _openHistory(reminderId, reminderData);
         }
-
-        final batch = db.batch();
-
-        batch.update(reminderRef, {
-          'status': newStatus,
-        });
-
-        if (newStatus == 'completed') {
-          batch.update(vaccinationRef, {
-            'status': 'Completed',
-            'completedAt': FieldValue.serverTimestamp(),
-            'actualVaccinationDate':
-                Timestamp.fromDate(actualDate!),
-          });
-        } else {
-          batch.update(vaccinationRef, {
-            'status': 'Scheduled',
-            'completedAt': FieldValue.delete(),
-            'actualVaccinationDate': FieldValue.delete(),
-          });
-        }
-
-        await batch.commit();
-
-        _showMessage(
-          'Vaccination and reminder updated successfully!',
-        );
-
-      } else if (isLinkedAppointment) {
-        final petId = reminderData['petId'] as String;
-        final appointmentId = reminderData['sourceId'] as String;
-
-        final appointmentRef = db
-            .collection('pets')
-            .doc(petId)
-            .collection('appointments')
-            .doc(appointmentId);
-
-        final appointmentSnapshot = await appointmentRef.get(
-          const GetOptions(source: Source.server),
-        );
-
-        if (!appointmentSnapshot.exists) {
-          throw StateError(
-            'Linked appointment record no longer exists.',
-          );
-        }
-
-        final appointmentStatus =
-            (appointmentSnapshot.data()?['status'] ?? '').toString();
-
-        if (appointmentStatus == 'Cancelled') {
-          throw StateError(
-            'Cancelled appointments cannot be updated from Reminders.',
-          );
-        }
-
-        final batch = db.batch();
-
-        batch.update(reminderRef, {
-          'status': newStatus,
-        });
-
-        if (newStatus == 'completed') {
-          batch.update(appointmentRef, {
-            'status': 'Completed',
-            'completedAt': FieldValue.serverTimestamp(),
-          });
-        } else {
-          batch.update(appointmentRef, {
-            'status': 'Scheduled',
-            'completedAt': FieldValue.delete(),
-          });
-        }
-
-        await batch.commit();
-
-        _showMessage(
-          'Appointment and reminder updated successfully!',
-        );
-      } else {
-        // Manual and next-dose reminders update independently.
-        await reminderRef.update({
-          'status': newStatus,
-        });
-
-        _showMessage(
-          newStatus == 'completed'
-              ? 'Reminder marked as completed!'
-              : 'Reminder moved back to Upcoming!',
-        );
       }
-
-    } on FirebaseException catch (e) {
-      _showMessage(
-        'Failed to update reminder: ${e.message ?? e.code}',
-        error: true,
-      );
-    } catch (e) {
-      _showMessage(
-        'Unable to update reminder: $e',
-        error: true,
-      );
+    } catch (_) {
+      _showMessage('Unable to update the reminder. Please try again.', error: true);
     } finally {
-      if (mounted) {
-        setState(() {
-          isProcessing = false;
-        });
-      }
+      if (mounted) setState(() => isProcessing = false);
     }
+  }
+
+  Future<void> _openHistory(String id, Map<String, dynamic> data) async {
+    final kind = CareHistoryKind.fromReminder(data['type']);
+    final petId = data['petId'];
+    if (kind == null || petId is! String) return;
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CareHistoryForm(
+          petId: petId,
+          kind: kind,
+          reminderId: id,
+          reminder: data,
+        ),
+      ),
+    );
+    if (saved == true) _showMessage('Health record saved.');
+  }
+
+  Widget? _scheduledDetails(String id, Map<String, dynamic> data) {
+    final kind = CareHistoryKind.fromReminder(data['type']);
+    final petId = data['petId'];
+    if (kind == null || petId is! String) return null;
+    final store = CareHistoryStore(FirebaseFirestore.instance);
+    final source = data['sourceId'];
+    final linked = kind == CareHistoryKind.vaccination &&
+            data['sourceType'] == 'vaccination' &&
+            data['sourceSlot'] == 'nextDose' &&
+            source is String && source.isNotEmpty && !source.contains('/')
+        ? source
+        : store.linkedRecordId(kind, id, data);
+    if (linked == null) return null;
+    return switch (kind) {
+      CareHistoryKind.vaccination => VaccinationDetailsScreen(
+        petId: petId, vaccinationId: linked, schedulingOnly: true,
+      ),
+      CareHistoryKind.visit => AppointmentDetailsScreen(
+        petId: petId, appointmentId: linked, schedulingOnly: true,
+      ),
+    };
   }
 
   // =========================================================
@@ -364,6 +250,7 @@ if (isScheduledVaccination) {
     required String reminderId,
     required String reminderTitle,
     required Map<String, dynamic> reminderData,
+    bool cancel = false,
   }) async {
     if (isProcessing) return;
 
@@ -375,25 +262,25 @@ if (isScheduledVaccination) {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Delete Reminder'),
+          title: Text(cancel ? 'Cancel reminder?' : 'Delete Reminder'),
           content: Text(
-            'Are you sure you want to delete '
+            'Are you sure you want to ${cancel ? 'cancel' : 'delete'} '
             '"$reminderTitle"? '
             '${linkedToHealthRecord ? 'The linked Health Records entry will be kept. ' : ''}'
-            'This action cannot be undone.',
+            '${cancel ? 'Pending notifications will stop.' : 'This action cannot be undone.'}',
           ),
           actions: [
             TextButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
+              child: Text(cancel ? 'Keep reminder' : 'Cancel'),
             ),
             TextButton(
               onPressed: () =>
                   Navigator.pop(dialogContext, true),
-              child: const Text(
-                'Delete',
-                style: TextStyle(color: Colors.red),
+              child: Text(
+                cancel ? 'Cancel reminder' : 'Delete',
+                style: const TextStyle(color: Colors.red),
               ),
             ),
           ],
@@ -408,12 +295,13 @@ if (isScheduledVaccination) {
     });
 
     try {
-      await FirebaseFirestore.instance
-          .collection('reminders')
-          .doc(reminderId)
-          .delete();
-
-      _showMessage('Reminder deleted successfully!');
+      final reminder = FirebaseFirestore.instance.collection('reminders').doc(reminderId);
+      if (cancel) {
+        await reminder.update({'status': 'cancelled'});
+      } else {
+        await reminder.delete();
+      }
+      _showMessage(cancel ? 'Reminder cancelled.' : 'Reminder deleted.');
     } on FirebaseException catch (e) {
       _showMessage(
         'Failed to delete reminder: ${e.message ?? e.code}',
@@ -443,31 +331,50 @@ if (isScheduledVaccination) {
     required String status,
     required Map<String, dynamic> reminderData,
   }) {
+    final details = _scheduledDetails(reminderId, reminderData);
     return PopupMenuButton<String>(
       enabled: !isProcessing,
       padding: EdgeInsets.zero,
       icon: Icon(
         Icons.more_vert,
         size: 20,
-        color: Colors.grey.shade500,
+        color: PawLinkStyle.secondaryText,
       ),
       onSelected: (value) {
-        if (value == 'status') {
+        if (value == 'edit') {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => AddReminderScreen(
+            reminderId: reminderId, reminder: reminderData,
+          )));
+        } else if (value == 'status') {
           _updateReminderStatus(
             reminderId: reminderId,
             currentStatus: status,
             reminderData: reminderData,
           );
-        } else if (value == 'delete') {
+        } else if (value == 'history') {
+          _openHistory(reminderId, reminderData);
+        } else if (value == 'schedule' && details != null) {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => details));
+        } else if (value == 'delete' || value == 'cancel') {
           _deleteReminder(
             reminderId: reminderId,
             reminderTitle: reminderTitle,
             reminderData: reminderData,
+            cancel: value == 'cancel',
           );
         }
       },
       itemBuilder: (context) => [
-        PopupMenuItem<String>(
+        if (status == 'upcoming') ...[
+          const PopupMenuItem(value: 'edit', child: Text('Edit reminder')),
+          const PopupMenuItem(value: 'cancel', child: Text('Cancel reminder')),
+        ],
+        if (details != null)
+          const PopupMenuItem(value: 'schedule', child: Text('View linked care')),
+        if (status == 'completed' &&
+            CareHistoryKind.fromReminder(reminderData['type']) != null)
+          const PopupMenuItem(value: 'history', child: Text('Add to Health Records')),
+        if (status != 'cancelled') PopupMenuItem<String>(
           value: 'status',
           child: Row(
             children: [
@@ -517,9 +424,9 @@ if (isScheduledVaccination) {
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.apricot,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
@@ -532,7 +439,7 @@ if (isScheduledVaccination) {
         title: const Text(
           'Reminders',
           style: TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -553,7 +460,7 @@ if (isScheduledVaccination) {
           ? const Center(
               child: Text(
                 'Please log in to view reminders.',
-                style: TextStyle(color: Colors.grey),
+                style: TextStyle(color: PawLinkStyle.secondaryText),
               ),
             )
           : SafeArea(
@@ -570,7 +477,7 @@ if (isScheduledVaccination) {
                       padding: const EdgeInsets.all(17),
                       decoration: BoxDecoration(
                         color: lightGreen,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                       child: const Row(
                         children: [
@@ -600,7 +507,7 @@ if (isScheduledVaccination) {
                                 Text(
                                   'Keep track of vaccinations, vet visits and other pet care.',
                                   style: TextStyle(
-                                    color: Colors.grey,
+                                    color: PawLinkStyle.secondaryText,
                                     fontSize: 11,
                                     height: 1.4,
                                   ),
@@ -619,19 +526,17 @@ if (isScheduledVaccination) {
                     padding: const EdgeInsets.fromLTRB(
                       20, 0, 20, 15,
                     ),
-                    child: Row(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
                       children: List.generate(
                         filters.length,
                         (index) {
                           final selected =
                               selectedFilter == index;
 
-                          return Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                right: index == 0 ? 6 : 0,
-                                left: index == 1 ? 6 : 0,
-                              ),
+                          return SizedBox(
+                            width: 95,
                               child: InkWell(
                                 onTap: () {
                                   setState(() {
@@ -639,7 +544,7 @@ if (isScheduledVaccination) {
                                   });
                                 },
                                 borderRadius:
-                                    BorderRadius.circular(12),
+                                    PawLinkStyle.cardRadius,
                                 child: Container(
                                   padding:
                                       const EdgeInsets.symmetric(
@@ -650,7 +555,7 @@ if (isScheduledVaccination) {
                                         ? green
                                         : const Color(0xFFF5F5F5),
                                     borderRadius:
-                                        BorderRadius.circular(12),
+                                        PawLinkStyle.cardRadius,
                                   ),
                                   child: Text(
                                     filters[index],
@@ -665,7 +570,6 @@ if (isScheduledVaccination) {
                                   ),
                                 ),
                               ),
-                            ),
                           );
                         },
                       ),
@@ -710,21 +614,20 @@ if (isScheduledVaccination) {
                               (doc.data()['status'] ?? 'upcoming')
                                   .toString();
 
-                          if (selectedFilter == 0) {
-                            return status == 'upcoming';
-                          }
-
-                          return status == 'completed';
+                          if (selectedFilter == 2) return status == 'completed';
+                          if (selectedFilter == 3) return status == 'cancelled';
+                          if (status != 'upcoming') return false;
+                          final overdue = reminderIsOverdue(doc.data(), DateTime.now());
+                          return selectedFilter == 1 ? overdue : !overdue;
                         }).toList();
 
                         reminders.sort((a, b) {
                           final aTimestamp =
-                              a.data()['reminderDateTime'];
+                              reminderEventTimestamp(a.data());
                           final bTimestamp =
-                              b.data()['reminderDateTime'];
+                              reminderEventTimestamp(b.data());
 
-                          if (aTimestamp is! Timestamp ||
-                              bTimestamp is! Timestamp) {
+                          if (aTimestamp == null || bTimestamp == null) {
                             return 0;
                           }
 
@@ -754,9 +657,7 @@ if (isScheduledVaccination) {
                                   bottom: 14,
                                 ),
                                 child: Text(
-                                  selectedFilter == 0
-                                      ? 'Upcoming'
-                                      : 'Completed',
+                                  filters[selectedFilter],
                                   style: const TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
@@ -783,13 +684,9 @@ if (isScheduledVaccination) {
                                 (data['type'] ?? 'Other')
                                     .toString();
 
-                            final timestamp =
-                                data['reminderDateTime'];
-
-                            final reminderDate =
-                                timestamp is Timestamp
-                                    ? timestamp.toDate()
-                                    : DateTime.now();
+                            final reminderDate = reminderEventTimestamp(data)?.toDate() ?? DateTime.now();
+                            final notification = data['reminderDateTime'];
+                            final clinic = data['clinic'];
 
                             final status =
                                 (data['status'] ?? 'upcoming')
@@ -810,12 +707,16 @@ if (isScheduledVaccination) {
                                 petName: petName,
                                 date: _formatDate(reminderDate),
                                 time: _formatTime(reminderDate),
-                                dueText: _getDueText(
+                                dueText: status == 'cancelled' ? 'Cancelled' : _getDueText(
                                   reminderDate,
                                   completed,
                                 ),
                                 category: type,
                                 completed: completed,
+                                notification: data['eventDateTime'] is Timestamp && notification is Timestamp
+                                    ? '${_formatDate(notification.toDate())} at ${_formatTime(notification.toDate())}'
+                                    : null,
+                                clinic: clinic is String && clinic.isNotEmpty ? clinic : null,
                                 actionMenu:
                                     _reminderActionMenu(
                                   reminderId: reminder.id,
@@ -860,7 +761,7 @@ if (isScheduledVaccination) {
   // =========================================================
 
   Widget _emptyState() {
-    final completed = selectedFilter == 1;
+    final completed = selectedFilter == 2;
 
     return Center(
       child: Padding(
@@ -885,9 +786,7 @@ if (isScheduledVaccination) {
             ),
             const SizedBox(height: 20),
             Text(
-              completed
-                  ? 'No Completed Reminders'
-                  : 'No Upcoming Reminders',
+              'No ${filters[selectedFilter].toLowerCase()} reminders',
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -897,10 +796,14 @@ if (isScheduledVaccination) {
             Text(
               completed
                   ? 'Completed reminders will appear here.'
-                  : 'Add a reminder to keep track of your pet care schedule.',
+                  : selectedFilter == 1
+                      ? 'Past-due reminders will appear here.'
+                      : selectedFilter == 3
+                      ? 'Cancelled reminders will appear here.'
+                      : 'Add a reminder to keep track of your pet care schedule.',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: Colors.grey,
+                color: PawLinkStyle.secondaryText,
                 fontSize: 13,
                 height: 1.5,
               ),
@@ -926,6 +829,8 @@ class _ReminderCard extends StatelessWidget {
   final String dueText;
   final String category;
   final bool completed;
+  final String? notification;
+  final String? clinic;
   final Widget actionMenu;
 
   const _ReminderCard({
@@ -938,12 +843,14 @@ class _ReminderCard extends StatelessWidget {
     required this.dueText,
     required this.category,
     required this.completed,
+    required this.notification,
+    required this.clinic,
     required this.actionMenu,
   });
 
   @override
   Widget build(BuildContext context) {
-    const green = Color(0xFF0F9D58);
+    const green = PawLinkStyle.midnight;
 
     final overdue = dueText == 'Overdue';
 
@@ -953,7 +860,7 @@ class _ReminderCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(17),
         border: Border.all(
-          color: Colors.grey.shade200,
+          color: PawLinkStyle.outline,
         ),
       ),
       child: Row(
@@ -1013,14 +920,14 @@ class _ReminderCard extends StatelessWidget {
                     Icon(
                       Icons.calendar_month_outlined,
                       size: 14,
-                      color: Colors.grey.shade500,
+                      color: PawLinkStyle.secondaryText,
                     ),
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
                         date,
                         style: TextStyle(
-                          color: Colors.grey.shade600,
+                          color: PawLinkStyle.secondaryText,
                           fontSize: 11,
                         ),
                       ),
@@ -1035,19 +942,23 @@ class _ReminderCard extends StatelessWidget {
                     Icon(
                       Icons.access_time,
                       size: 14,
-                      color: Colors.grey.shade500,
+                      color: PawLinkStyle.secondaryText,
                     ),
                     const SizedBox(width: 5),
                     Text(
                       time,
                       style: TextStyle(
-                        color: Colors.grey.shade600,
+                        color: PawLinkStyle.secondaryText,
                         fontSize: 11,
                       ),
                     ),
                   ],
                 ),
 
+                if (notification != null) Text('Notification: $notification',
+                  style: const TextStyle(color: PawLinkStyle.secondaryText, fontSize: 11)),
+                if (clinic != null) Text('Clinic: $clinic',
+                  style: const TextStyle(color: PawLinkStyle.secondaryText, fontSize: 11)),
                 const SizedBox(height: 12),
 
                 Row(
@@ -1060,7 +971,7 @@ class _ReminderCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color:
                             iconColor.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(15),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                       child: Text(
                         category,
@@ -1081,12 +992,12 @@ class _ReminderCard extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: completed
-                            ? const Color(0xFFF0FAF4)
+                            ? PawLinkStyle.apricot
                             : overdue
                                 ? const Color(0xFFFFEEEE)
                                 : const Color(0xFFFFF5E8),
                         borderRadius:
-                            BorderRadius.circular(15),
+                            PawLinkStyle.cardRadius,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -1099,20 +1010,20 @@ class _ReminderCard extends StatelessWidget {
                                     : Icons.notifications_none,
                             size: 12,
                             color: completed
-                                ? green
+                                ? PawLinkStyle.success
                                 : overdue
-                                    ? Colors.red
-                                    : Colors.orange,
+                                    ? PawLinkStyle.warning
+                                    : PawLinkStyle.caution,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             dueText,
                             style: TextStyle(
                               color: completed
-                                  ? green
+                                  ? PawLinkStyle.success
                                   : overdue
-                                      ? Colors.red
-                                      : Colors.orange,
+                                      ? PawLinkStyle.warning
+                                      : PawLinkStyle.caution,
                               fontSize: 9,
                               fontWeight: FontWeight.bold,
                             ),

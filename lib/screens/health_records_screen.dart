@@ -1,8 +1,12 @@
+import '../theme/pawlink_style.dart';
+import 'pet_portrait.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'add_vaccination_screen.dart';
+import '../services/care_history_store.dart';
+import '../services/diary_photo_store.dart';
+import 'diary_photo_view.dart';
+import 'care_history_form.dart';
 import 'vaccination_details_screen.dart';
-import 'add_appointment_screen.dart';
 import 'appointment_details_screen.dart';
 import 'add_medical_note_screen.dart';
 import 'medical_note_details_screen.dart';
@@ -10,10 +14,12 @@ import 'reminders_screen.dart';
 
 class HealthRecordsScreen extends StatefulWidget {
   final String petId;
+  final bool diaryOnly;
 
   const HealthRecordsScreen({
     super.key,
     required this.petId,
+    this.diaryOnly = false,
   });
 
   @override
@@ -21,24 +27,24 @@ class HealthRecordsScreen extends StatefulWidget {
 }
 
 class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
-  static const green = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const green = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.blue;
 
   int selectedTab = 0;
 
   final List<String> tabs = [
     'Vaccinations',
-    'Appointments',
+    'Vet Visits',
     'Medical Notes',
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+      backgroundColor: PawLinkStyle.ivory,
 
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: widget.diaryOnly ? PawLinkStyle.lavender : PawLinkStyle.blue,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
@@ -48,18 +54,17 @@ class _HealthRecordsScreenState extends State<HealthRecordsScreen> {
           ),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text(
-          'Health Records',
-          style: TextStyle(
-            color: Color(0xFF222222),
+        title: Text(
+          widget.diaryOnly ? 'Pet Diary' : 'Health Records',
+          style: const TextStyle(
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
         ),
 
 actions: [
-
-IconButton(
+if (!widget.diaryOnly) IconButton(
   tooltip: 'View Reminders',
   icon: const Icon(
     Icons.notifications_none_outlined,
@@ -77,38 +82,31 @@ IconButton(
 ),
 
   IconButton(
-
-onPressed: () {
-  if (selectedTab == 0) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => AddVaccinationScreen(
-          petId: widget.petId,
+    tooltip: widget.diaryOnly
+        ? 'Add diary entry'
+        : switch (selectedTab) {
+            0 => 'Record vaccination',
+            1 => 'Record vet visit',
+            _ => 'Add medical note',
+          },
+    onPressed: () {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => widget.diaryOnly || selectedTab == 2
+              ? AddMedicalNoteScreen(
+                  petId: widget.petId,
+                  isMedical: !widget.diaryOnly,
+                )
+              : CareHistoryForm(
+                  petId: widget.petId,
+                  kind: selectedTab == 0
+                      ? CareHistoryKind.vaccination
+                      : CareHistoryKind.visit,
+                ),
         ),
-      ),
-    );
-  } else if (selectedTab == 1) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => AddAppointmentScreen(
-          petId: widget.petId,
-        ),
-      ),
-    );
-  } else if (selectedTab == 2) {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => AddMedicalNoteScreen(
-        petId: widget.petId,
-      ),
-    ),
-  );
-}
-},
-
+      );
+    },
     icon: const Icon(
       Icons.add,
       color: green,
@@ -161,18 +159,11 @@ onPressed: () {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 15),
                   child: Row(
                     children: [
-                      Container(
-                        width: 65,
-                        height: 65,
-                        decoration: const BoxDecoration(
-                          color: lightGreen,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.pets,
-                          color: green,
-                          size: 32,
-                        ),
+                      PetPortrait(
+                        photoUrl: (pet['photoUrl'] ?? '').toString(),
+                        size: 65,
+                        background: lightGreen,
+                        iconColor: green,
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -206,14 +197,14 @@ onPressed: () {
                             Text(
                               breed,
                               style: TextStyle(
-                                color: Colors.grey.shade600,
+                                color: PawLinkStyle.secondaryText,
                                 fontSize: 12,
                               ),
                             ),
                             const SizedBox(height: 8),
                             InkWell(
                               onTap: () => Navigator.pop(context),
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: PawLinkStyle.cardRadius,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 11,
@@ -221,7 +212,7 @@ onPressed: () {
                                 ),
                                 decoration: BoxDecoration(
                                   color: lightGreen,
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: PawLinkStyle.cardRadius,
                                 ),
                                 child: const Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -258,7 +249,7 @@ onPressed: () {
 
 
 // TAB BAR
-Container(
+if (!widget.diaryOnly) Container(
   width: double.infinity,
   color: Colors.white,
   child: Row(
@@ -278,7 +269,7 @@ Container(
 
             // CONTENT
             Expanded(
-              child: IndexedStack(
+              child: widget.diaryOnly ? _medicalNotesPage() : IndexedStack(
                 index: selectedTab,
                 children: [
                   _vaccinationPage(),
@@ -375,7 +366,7 @@ Container(
               ),
               SizedBox(width: 8),
               Text(
-                'Vaccinations',
+                'Completed Vaccinations',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -414,16 +405,17 @@ StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       );
     }
 
-    final vaccinations = snapshot.data!.docs;
+    final vaccinations = snapshot.data!.docs
+        .where((record) => record.data()['status'] == 'Completed').toList();
 
     if (vaccinations.isEmpty) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: 30),
           child: Text(
-            'No vaccination records yet.',
+            'No completed vaccinations yet. Tap + to record one.',
             style: TextStyle(
-              color: Colors.grey,
+              color: PawLinkStyle.secondaryText,
               fontSize: 14,
             ),
           ),
@@ -448,7 +440,7 @@ StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         for (int i = 0; i < vaccinations.length; i++) ...[
 
 InkWell(
-  borderRadius: BorderRadius.circular(16),
+  borderRadius: PawLinkStyle.cardRadius,
   onTap: () {
     Navigator.push(
       context,
@@ -464,7 +456,7 @@ InkWell(
 child: _VaccinationCard(
   vaccine: (vaccinations[i].data()['vaccineName'] ?? '').toString(),
   date: formatTimestamp(
-    vaccinations[i].data()['vaccinationDate'],
+    vaccinations[i].data()['actualVaccinationDate'] ?? vaccinations[i].data()['vaccinationDate'],
   ),
   clinic: (vaccinations[i].data()['clinic'] ?? '').toString(),
   nextDue: formatTimestamp(
@@ -537,7 +529,7 @@ child: _VaccinationCard(
                       Text(
                         'Keep your pet\'s vaccinations up to date for a healthy and happy life.',
                         style: TextStyle(
-                          color: Colors.grey.shade700,
+                          color: PawLinkStyle.secondaryText,
                           fontSize: 10,
                           height: 1.3,
                         ),
@@ -606,7 +598,7 @@ Widget _appointmentsPage() {
       children: [
         const _PageHeading(
           icon: Icons.medical_services_outlined,
-          title: 'Appointments',
+          title: 'Vet Visits',
         ),
         const SizedBox(height: 14),
 
@@ -615,7 +607,7 @@ Widget _appointmentsPage() {
               .collection('pets')
               .doc(widget.petId)
               .collection('appointments')
-              .orderBy('appointmentDate')
+              .orderBy('appointmentDate', descending: true)
               .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
@@ -636,16 +628,17 @@ Widget _appointmentsPage() {
               );
             }
 
-            final appointments = snapshot.data!.docs;
+            final appointments = snapshot.data!.docs
+                .where((record) => record.data()['status'] == 'Completed').toList();
 
             if (appointments.isEmpty) {
               return const Padding(
                 padding: EdgeInsets.symmetric(vertical: 30),
                 child: Center(
                   child: Text(
-                    'No appointments yet.',
+                      'No completed vet visits yet. Tap + to record one.',
                     style: TextStyle(
-                      color: Colors.grey,
+                      color: PawLinkStyle.secondaryText,
                       fontSize: 14,
                     ),
                   ),
@@ -696,7 +689,7 @@ Widget _appointmentsPage() {
                               .toString();
 
                       final appointmentTimestamp =
-                          data['appointmentDate'];
+                          data['actualVisitDate'] ?? data['appointmentDate'];
 
                       final date = appointmentTimestamp is Timestamp
                           ? formatAppointmentDate(
@@ -707,7 +700,7 @@ Widget _appointmentsPage() {
                       final Color statusColor;
 
                       if (status == 'Completed') {
-                        statusColor = green;
+                        statusColor = PawLinkStyle.success;
                       } else if (status == 'Cancelled') {
                         statusColor = Colors.grey;
                       } else if (appointmentTimestamp is Timestamp &&
@@ -730,7 +723,7 @@ Widget _appointmentsPage() {
 
 
 return InkWell(
-  borderRadius: BorderRadius.circular(16),
+  borderRadius: PawLinkStyle.cardRadius,
   onTap: () {
     Navigator.push(
       context,
@@ -784,8 +777,8 @@ Widget _medicalNotesPage() {
         .snapshots(),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
-        return const Center(
-          child: Text('Unable to load diary entries.'),
+        return Center(
+          child: Text(widget.diaryOnly ? 'Unable to load diary entries.' : 'Unable to load medical notes.'),
         );
       }
 
@@ -795,7 +788,8 @@ Widget _medicalNotesPage() {
         );
       }
 
-      final entries = snapshot.data!.docs;
+      final entries = snapshot.data!.docs
+          .where((entry) => isMedicalNote(entry.data()) != widget.diaryOnly).toList();
       // Group diary entries by date
 final Map<DateTime, List<QueryDocumentSnapshot<Map<String, dynamic>>>>
     groupedEntries = {};
@@ -829,20 +823,20 @@ for (final dayEntries in groupedEntries.values) {
       return ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const _PageHeading(
+          _PageHeading(
             icon: Icons.menu_book_outlined,
-            title: 'Pet Health Diary',
+            title: widget.diaryOnly ? 'Daily observations and memories' : 'Treatment and medical notes',
           ),
           const SizedBox(height: 16),
 
           if (entries.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
               child: Center(
                 child: Text(
-                  'No diary entries yet.',
+                  widget.diaryOnly ? 'No diary entries yet.' : 'No medical notes yet.',
                   style: TextStyle(
-                    color: Colors.grey,
+                    color: PawLinkStyle.secondaryText,
                     fontSize: 14,
                   ),
                 ),
@@ -865,7 +859,7 @@ for (final dayEntries in groupedEntries.values) {
     margin: const EdgeInsets.only(bottom: 16),
     color: Colors.white,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: PawLinkStyle.cardRadius,
     ),
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -877,7 +871,7 @@ for (final dayEntries in groupedEntries.values) {
             children: [
               const Icon(
                 Icons.calendar_month_outlined,
-                color: Color(0xFF0F9D58),
+                color: PawLinkStyle.midnight,
                 size: 20,
               ),
               const SizedBox(width: 8),
@@ -894,7 +888,7 @@ for (final dayEntries in groupedEntries.values) {
                 '${dayEntries.length} ${dayEntries.length == 1 ? 'entry' : 'entries'}',
                 style: const TextStyle(
                   fontSize: 11,
-                  color: Colors.grey,
+                  color: PawLinkStyle.secondaryText,
                 ),
               ),
             ],
@@ -911,6 +905,9 @@ for (final dayEntries in groupedEntries.values) {
             final title =
                 (data['title'] as String?) ?? 'Untitled Entry';
             final notes = (data['notes'] as String?) ?? '';
+            final photos = widget.diaryOnly && data['photoDeleting'] != true
+                ? DiaryPhotoStore.paths(data, 'photoPaths', widget.petId, entry.id)
+                : <String>[];
 
             final timestamp = data['entryDate'] as Timestamp;
             final time = TimeOfDay.fromDateTime(
@@ -918,7 +915,7 @@ for (final dayEntries in groupedEntries.values) {
             ).format(context);
 
             return InkWell(
-  borderRadius: BorderRadius.circular(12),
+  borderRadius: PawLinkStyle.cardRadius,
   onTap: () {
     Navigator.push(
       context,
@@ -926,6 +923,7 @@ for (final dayEntries in groupedEntries.values) {
         builder: (context) => MedicalNoteDetailsScreen(
           petId: widget.petId,
           noteId: entry.id,
+          isMedical: !widget.diaryOnly,
         ),
       ),
     );
@@ -942,7 +940,7 @@ for (final dayEntries in groupedEntries.values) {
                   children: [
                     const Icon(
                       Icons.access_time_outlined,
-                      color: Color(0xFF0F9D58),
+                      color: PawLinkStyle.midnight,
                       size: 18,
                     ),
                     const SizedBox(width: 10),
@@ -955,7 +953,7 @@ for (final dayEntries in groupedEntries.values) {
                           Text(
                             time,
                             style: const TextStyle(
-                              color: Color(0xFF0F9D58),
+                              color: PawLinkStyle.midnight,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),
@@ -978,13 +976,30 @@ for (final dayEntries in groupedEntries.values) {
                               color: Colors.black87,
                             ),
                           ),
+
+                          if (widget.diaryOnly) ...[
+                            DiaryObservationTags(entry: data),
+                            if (data['photoDeleting'] == true)
+                              const Text('Deletion unfinished')
+                            else if (DiaryPhotoStore.paths(data, 'pendingPhotoPaths', widget.petId, entry.id).isNotEmpty)
+                              const Text('Photo upload unfinished'),
+                          ],
                         ],
                       ),
                     ),
 
+                    if (photos.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: DiaryPhotoView(
+                          key: ValueKey(photos.first),
+                          path: photos.first,
+                          size: 56,
+                        ),
+                      ),
                     const Icon(
                       Icons.chevron_right,
-                      color: Colors.grey,
+                      color: PawLinkStyle.secondaryText,
                     ),
                   ],
                 ),
@@ -1004,38 +1019,6 @@ for (final dayEntries in groupedEntries.values) {
 }
 
 
-  // =========================================================
-  // TESTS
-  // =========================================================
-
-
-Widget _testsPage() {
-  return SingleChildScrollView(
-    padding: const EdgeInsets.all(20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _PageHeading(
-          icon: Icons.science_outlined,
-          title: 'Tests',
-        ),
-        const SizedBox(height: 14),
-        const Center(
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 30),
-            child: Text(
-              'No test records yet.',
-              style: TextStyle(
-                color: Colors.grey,
-                fontSize: 14,
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
 }
 
 
@@ -1064,7 +1047,7 @@ class _VaccinationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const green = Color(0xFF0F9D58);
+    const green = PawLinkStyle.midnight;
 
 
 final today = DateUtils.dateOnly(DateTime.now());
@@ -1087,8 +1070,8 @@ final IconData statusIcon;
 
 if (isCompleted) {
   status = 'Completed';
-  statusColor = green;
-  statusBackground = const Color(0xFFF0FAF4);
+  statusColor = PawLinkStyle.success;
+  statusBackground = PawLinkStyle.blue;
   statusIcon = Icons.check_circle;
 } else if (vaccinatedOn == null) {
   status = 'Not Scheduled';
@@ -1130,9 +1113,9 @@ if (due == null) {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: PawLinkStyle.cardRadius,
         border: Border.all(
-          color: Colors.grey.shade200,
+          color: PawLinkStyle.outline,
         ),
       ),
       child: Row(
@@ -1141,7 +1124,7 @@ if (due == null) {
             width: 46,
             height: 46,
             decoration: const BoxDecoration(
-              color: Color(0xFFF0FAF4),
+              color: PawLinkStyle.blue,
               shape: BoxShape.circle,
             ),
             child: const Icon(
@@ -1172,13 +1155,13 @@ if (due == null) {
                     Icon(
                       Icons.calendar_month_outlined,
                       size: 12,
-                      color: Colors.grey.shade600,
+                      color: PawLinkStyle.secondaryText,
                     ),
                     const SizedBox(width: 4),
                     Text(
                       date,
                       style: TextStyle(
-                        color: Colors.grey.shade600,
+                        color: PawLinkStyle.secondaryText,
                         fontSize: 10,
                       ),
                     ),
@@ -1193,7 +1176,7 @@ if (due == null) {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF0FAF4),
+                    color: PawLinkStyle.blue,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -1222,7 +1205,7 @@ Container(
   ),
   decoration: BoxDecoration(
     color: statusBackground,
-    borderRadius: BorderRadius.circular(15),
+    borderRadius: PawLinkStyle.cardRadius,
   ),
   child: Row(
     mainAxisSize: MainAxisSize.min,
@@ -1252,7 +1235,7 @@ Container(
 Text(
   nextDoseStatus,
   style: TextStyle(
-    color: Colors.grey.shade600,
+    color: PawLinkStyle.secondaryText,
     fontSize: 9,
   ),
 ),
@@ -1275,7 +1258,7 @@ Text(
 
           const Icon(
             Icons.chevron_right,
-            color: Colors.grey,
+            color: PawLinkStyle.secondaryText,
             size: 19,
           ),
         ],
@@ -1313,9 +1296,9 @@ class _SimpleRecordCard extends StatelessWidget {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: PawLinkStyle.cardRadius,
         border: Border.all(
-          color: Colors.grey.shade200,
+          color: PawLinkStyle.outline,
         ),
       ),
       child: Row(
@@ -1354,7 +1337,7 @@ class _SimpleRecordCard extends StatelessWidget {
                 Text(
                   subtitle,
                   style: TextStyle(
-                    color: Colors.grey.shade600,
+                    color: PawLinkStyle.secondaryText,
                     fontSize: 11,
                     height: 1.35,
                   ),
@@ -1365,7 +1348,7 @@ class _SimpleRecordCard extends StatelessWidget {
                 Text(
                   date,
                   style: TextStyle(
-                    color: Colors.grey.shade700,
+                    color: PawLinkStyle.secondaryText,
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
                   ),
@@ -1383,7 +1366,7 @@ class _SimpleRecordCard extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: statusColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(15),
+              borderRadius: PawLinkStyle.cardRadius,
             ),
             child: Text(
               status,
@@ -1415,7 +1398,7 @@ class _PageHeading extends StatelessWidget {
       children: [
         Icon(
           icon,
-          color: const Color(0xFF0F9D58),
+          color: PawLinkStyle.midnight,
           size: 21,
         ),
         const SizedBox(width: 8),

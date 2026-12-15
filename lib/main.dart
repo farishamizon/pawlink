@@ -1,30 +1,66 @@
-
-import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
+import 'firebase_environment.dart';
 import 'firebase_options.dart';
-import 'screens/splash_screen.dart';
+import 'screens/admin_dashboard_screen.dart';
+import 'screens/found_pet_video_player.dart';
 import 'screens/public_pet_web_screen.dart';
+import 'screens/splash_screen.dart';
+import 'services/notification_service.dart';
+import 'theme/pawlink_style.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp(
-  options: DefaultFirebaseOptions.currentPlatform,
-);
+  if (isStagingWebHost && !useStagingFirebase) {
+    throw StateError('The staging host requires a staging build.');
+  }
+  if (enableProductionCloudMedia &&
+      (useStagingFirebase || useFirebaseEmulators)) {
+    throw StateError('Production media requires the production environment.');
+  }
 
-// Activate App Check for PawLink Web.
-if (kIsWeb) {
-  await FirebaseAppCheck.instance.activate(
-    providerWeb: ReCaptchaEnterpriseProvider(
-      '6LdP-wQuAAAAACQi1dgGk3OlE1KH7NRGT69tPjzv',
-    ),
-  );
-}
+  if (useStagingFirebase) {
+    await initializeStagingFirebase();
+    if (kIsWeb) {
+      await FirebaseAppCheck.instance.activate(
+        providerWeb: ReCaptchaEnterpriseProvider(stagingAppCheckSiteKey),
+      );
+    } else {
+      await FirebaseAppCheck.instance.activate();
+      await clearPreviousFoundPetVideos();
+      await NotificationService.initialize();
+    }
+  } else if (useFirebaseEmulators) {
+    await initializeDemoFirebase();
+    await clearPreviousFoundPetVideos();
+  } else {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    if (enableProductionCloudMedia) verifyCloudMediaEnvironment();
 
-runApp(const PawLinkApp());
+    if (kIsWeb) {
+      await FirebaseAppCheck.instance.activate(
+        providerWeb: ReCaptchaEnterpriseProvider(
+          '6LdP-wQuAAAAACQi1dgGk3OlE1KH7NRGT69tPjzv',
+        ),
+      );
+    }
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (enableProductionCloudMedia) {
+        await FirebaseAppCheck.instance.activate();
+        await clearPreviousFoundPetVideos();
+      }
+      await NotificationService.initialize();
+    }
+  }
+
+  runApp(const PawLinkApp());
 }
 
 class PawLinkApp extends StatelessWidget {
@@ -32,25 +68,56 @@ class PawLinkApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uri = Uri.base;
-
-    final isPublicPetPage = kIsWeb &&
-        uri.pathSegments.length == 2 &&
-        uri.pathSegments[0] == 'pet' &&
-        uri.pathSegments[1].isNotEmpty;
+    final publicId = publicPetIdFrom(Uri.base);
+    final isAdminRoute =
+        kIsWeb && (Uri.base.path == '/admin' || Uri.base.path == '/admin/');
 
     return MaterialApp(
       title: 'PawLink',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(useMaterial3: true),
-
-      // Public finder opens the pet page directly.
-      // Android users continue to the normal splash screen.
-      home: isPublicPetPage
-          ? PublicPetWebScreen(
-              publicId: uri.pathSegments[1],
+      theme: isAdminRoute
+          ? ThemeData(useMaterial3: true, colorScheme: PawLinkStyle.colors)
+          : PawLinkStyle.theme,
+      builder: useFirebaseEmulators
+          ? (context, child) => Stack(
+              children: [
+                child!,
+                const PositionedDirectional(
+                  end: 8,
+                  bottom: 8,
+                  child: SafeArea(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Color(0xFF263238),
+                          borderRadius: BorderRadius.all(Radius.circular(4)),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            'LOCAL TESTING',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             )
-          : const SplashScreen(),
+          : null,
+      home: isAdminRoute
+          ? const AdminDashboardScreen()
+          : publicId == null
+          ? const SplashScreen()
+          : PublicPetWebScreen(publicId: publicId),
     );
   }
 }

@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!found-pet-image.js
+!found-pet-video.js
+!staging-media/
+!staging-media/Dockerfile
+!staging-media/decoder-launcher.c
+!staging-media/photo-child.js
+!staging-media/server.js

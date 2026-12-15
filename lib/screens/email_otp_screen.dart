@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,8 +18,8 @@ class EmailOTPScreen extends StatefulWidget {
 }
 
 class _EmailOTPScreenState extends State<EmailOTPScreen> {
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0F9F3);
+  static const Color green = PawLinkStyle.midnight;
+  static const Color lightGreen = PawLinkStyle.coral;
 
   final otpController = TextEditingController();
   final formKey = GlobalKey<FormState>();
@@ -120,9 +121,9 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.coral,
         centerTitle: true,
         title: const Text(
           'Email Verification',
@@ -130,7 +131,8 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
         ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: PawLinkScrollBody(
+          maxWidth: 480,
           padding: const EdgeInsets.all(24),
           child: Form(
             key: formKey,
@@ -165,7 +167,7 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 14,
-                    color: Colors.black54,
+                    color: PawLinkStyle.secondaryText,
                     height: 1.6,
                   ),
                 ),
@@ -176,7 +178,7 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: lightGreen,
-                    borderRadius: BorderRadius.circular(13),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                   child: const Row(
                     children: [
@@ -225,16 +227,16 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                     filled: true,
                     fillColor: Colors.white,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                       borderSide: BorderSide(
                         color: Colors.grey.shade300,
                       ),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: PawLinkStyle.cardRadius,
                       borderSide: const BorderSide(
                         color: green,
                         width: 1.5,
@@ -276,7 +278,7 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                         vertical: 17,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                     ),
                   ),
@@ -290,7 +292,7 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                     const Text(
                       "Didn't receive the code?",
                       style: TextStyle(
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                         fontSize: 13,
                       ),
                     ),
@@ -315,7 +317,7 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: lightGreen,
-                    borderRadius: BorderRadius.circular(15),
+                    borderRadius: PawLinkStyle.cardRadius,
                   ),
                   child: const Row(
                     children: [
@@ -326,7 +328,7 @@ class _EmailOTPScreenState extends State<EmailOTPScreen> {
                           'Security Notice: Lost Pet Mode can only be activated after successful server-side verification. Never share your verification code.',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.black54,
+                            color: PawLinkStyle.secondaryText,
                             height: 1.5,
                           ),
                         ),

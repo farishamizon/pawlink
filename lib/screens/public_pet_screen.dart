@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 
@@ -15,8 +16,8 @@ class PublicPetScreen extends StatelessWidget {
     this.breed = 'Golden Retriever',
   });
 
-  static const Color green = Color(0xFF0F9D58);
-  static const Color lightGreen = Color(0xFFF0F9F3);
+  static const Color green = PawLinkStyle.midnight;
+  static const Color lightGreen = PawLinkStyle.mist;
 
   Widget _infoRow(String label, String value) {
     return Padding(
@@ -27,7 +28,7 @@ class PublicPetScreen extends StatelessWidget {
             child: Text(
               label,
               style: const TextStyle(
-                color: Colors.black54,
+                color: PawLinkStyle.secondaryText,
                 fontSize: 13,
               ),
             ),
@@ -50,9 +51,9 @@ class PublicPetScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFBFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.mist,
         centerTitle: true,
         title: const Text(
           'Pet Information',
@@ -63,7 +64,7 @@ class PublicPetScreen extends StatelessWidget {
         ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: PawLinkScrollBody(
           padding: const EdgeInsets.all(20),
           child: Column(
             children: [
@@ -72,7 +73,7 @@ class PublicPetScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
                   color: lightGreen,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: PawLinkStyle.cardRadius,
                 ),
                 child: Column(
                   children: [
@@ -88,16 +89,13 @@ class PublicPetScreen extends StatelessWidget {
                     const SizedBox(height: 13),
                     Text(
                       petName,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: PawLinkStyle.appHeadline,
                     ),
                     const SizedBox(height: 5),
                     Text(
                       breed,
                       style: const TextStyle(
-                        color: Colors.black54,
+                        color: PawLinkStyle.secondaryText,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -117,9 +115,9 @@ class PublicPetScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(19),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: PawLinkStyle.cardRadius,
                   border: Border.all(
-                    color: Colors.grey.shade200,
+                    color: PawLinkStyle.outline,
                   ),
                 ),
                 child: Column(
@@ -157,7 +155,7 @@ class PublicPetScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   color: lightGreen,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: PawLinkStyle.cardRadius,
                 ),
                 child: const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,7 +178,7 @@ class PublicPetScreen extends StatelessWidget {
                             'Owner contact information is hidden while Lost Pet Mode is inactive.',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Colors.black54,
+                              color: PawLinkStyle.secondaryText,
                               height: 1.5,
                             ),
                           ),
@@ -196,7 +194,7 @@ class PublicPetScreen extends StatelessWidget {
               const Text(
                 'Powered by PawLink',
                 style: TextStyle(
-                  color: Colors.grey,
+                  color: PawLinkStyle.secondaryText,
                   fontSize: 12,
                 ),
               ),

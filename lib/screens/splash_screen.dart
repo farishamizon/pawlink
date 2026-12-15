@@ -1,3 +1,5 @@
+import '../theme/pawlink_brand.dart';
+import '../theme/pawlink_style.dart';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -5,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'login_screen.dart';
 import 'dashboard_screen.dart';
+import '../services/notification_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -40,16 +43,21 @@ class _SplashScreenState extends State<SplashScreen> {
 
         final refreshedUser = auth.currentUser;
 
+
         if (refreshedUser != null && refreshedUser.emailVerified) {
+          await NotificationService.registerDevice();
           shouldOpenDashboard = true;
         } else {
+          await NotificationService.unregisterDevice();
           await auth.signOut();
         }
       } else if (user != null) {
         // Firebase persists sessions by default.
         // Clear the session when Remember Me is disabled.
+        await NotificationService.unregisterDevice();
         await auth.signOut();
       }
+
     } catch (e) {
       debugPrint('Session check error: $e');
 
@@ -77,41 +85,18 @@ class _SplashScreenState extends State<SplashScreen> {
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF8174F2),
-              Color(0xFF6254DD),
-            ],
-          ),
-        ),
+        color: PawLinkStyle.midnight,
         child: const SafeArea(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                Icons.pets,
-                size: 82,
-                color: Colors.white,
-              ),
+              PawLinkMark(size: 104),
               SizedBox(height: 24),
-              Text(
-                'PawLink',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 42,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              PawLinkWordmark(fontSize: 32),
               SizedBox(height: 10),
               Text(
-                'Pet Care. Connected.',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontSize: 18,
-                ),
+                pawLinkTagline,
+                style: TextStyle(color: PawLinkStyle.ivory, fontSize: 14),
               ),
             ],
           ),

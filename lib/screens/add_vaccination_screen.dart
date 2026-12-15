@@ -1,3 +1,4 @@
+import '../theme/pawlink_style.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -18,8 +19,8 @@ class AddVaccinationScreen extends StatefulWidget {
 }
 
 class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
-  static const green = Color(0xFF0F9D58);
-  static const lightGreen = Color(0xFFF0FAF4);
+  static const green = PawLinkStyle.midnight;
+  static const lightGreen = PawLinkStyle.blue;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -180,16 +181,16 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
         filled: true,
         fillColor: Colors.white,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: PawLinkStyle.cardRadius,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: PawLinkStyle.cardRadius,
           borderSide: BorderSide(
             color: Colors.grey.shade300,
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: PawLinkStyle.cardRadius,
           borderSide: const BorderSide(
             color: green,
             width: 1.5,
@@ -213,7 +214,7 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: PawLinkStyle.cardRadius,
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
@@ -224,10 +225,10 @@ class _AddVaccinationScreenState extends State<AddVaccinationScreen> {
           filled: true,
           fillColor: Colors.white,
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: PawLinkStyle.cardRadius,
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: PawLinkStyle.cardRadius,
             borderSide: BorderSide(
               color: Colors.grey.shade300,
             ),
@@ -429,20 +430,28 @@ final existingReminders = widget.vaccinationId == null
         .where('ownerId', isEqualTo: user.uid)
         .get(const GetOptions(source: Source.server));
 
-DocumentSnapshot<Map<String, dynamic>>? findReminder(String id) {
+DocumentSnapshot<Map<String, dynamic>>? findReminder(String id, String slot) {
   if (existingReminders == null) return null;
 
+  DocumentSnapshot<Map<String, dynamic>>? legacy;
   for (final doc in existingReminders.docs) {
-    if (doc.id == id && doc.data()['petId'] == widget.petId) {
+    final data = doc.data();
+    if (data['petId'] != widget.petId) continue;
+    if (doc.id == id) {
       return doc;
+    }
+    if (data['sourceType'] == 'vaccination' &&
+        data['sourceId'] == recordRef.id &&
+        data['sourceSlot'] == slot) {
+      legacy ??= doc;
     }
   }
 
-  return null;
+  return legacy;
 }
 
-final existingScheduled = findReminder(scheduledReminderRef.id);
-final existingNext = findReminder(nextDoseReminderRef.id);
+final existingScheduled = findReminder(scheduledReminderRef.id, 'scheduled');
+final existingNext = findReminder(nextDoseReminderRef.id, 'nextDose');
 
 
       // ==========================================
@@ -456,6 +465,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
         required String title,
         required DateTime? date,
       }) {
+        if (existing?.data()?.containsKey('eventDateTime') == true) return;
         final shouldExist =
             date != null &&
             reminderTime(date).isAfter(now) &&
@@ -464,8 +474,8 @@ final existingNext = findReminder(nextDoseReminderRef.id);
 
         // Remove linked reminder if its date is no longer relevant.
         if (!shouldExist) {
-          if (existing?.exists == true) {
-            batch.delete(ref);
+          if (existing != null && existing.data()?['status'] == 'upcoming') {
+            batch.delete(existing.reference);
           }
           return;
         }
@@ -475,14 +485,14 @@ final existingNext = findReminder(nextDoseReminderRef.id);
           'title': title,
           'type': 'Vaccination',
           'reminderDateTime': Timestamp.fromDate(
-            reminderTime(date!),
+            reminderTime(date),
           ),
           'notes': 'Clinic: $clinic',
         };
 
-        if (existing?.exists == true) {
+        if (existing != null) {
           // Keep the existing status and source metadata.
-          batch.update(ref, details);
+          batch.update(existing.reference, details);
         } else {
           batch.set(ref, {
             ...details,
@@ -569,9 +579,9 @@ final existingNext = findReminder(nextDoseReminderRef.id);
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFFAFAFA),
+      backgroundColor: PawLinkStyle.ivory,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: PawLinkStyle.blue,
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
@@ -586,7 +596,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
               ? 'Add Vaccination'
               : 'Edit Vaccination',
           style: const TextStyle(
-            color: Color(0xFF222222),
+            color: PawLinkStyle.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -598,7 +608,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
                 color: green,
               ),
             )
-          : SingleChildScrollView(
+          : PawLinkScrollBody(
               padding: const EdgeInsets.all(20),
               child: Form(
                 key: _formKey,
@@ -610,7 +620,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: lightGreen,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: PawLinkStyle.cardRadius,
                       ),
                       child: const Row(
                         children: [
@@ -625,7 +635,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
                               'Keep your pet healthy by recording their vaccinations.',
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Color(0xFF286847),
+                                color: PawLinkStyle.secondaryText,
                               ),
                             ),
                           ),
@@ -687,7 +697,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
                       'Enter the next dose date recommended by your veterinarian.',
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey,
+                        color: PawLinkStyle.secondaryText,
                       ),
                     ),
 
@@ -718,7 +728,7 @@ final existingNext = findReminder(nextDoseReminderRef.id);
                           backgroundColor: green,
                           foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                            borderRadius: PawLinkStyle.cardRadius,
                           ),
                         ),
                       ),
